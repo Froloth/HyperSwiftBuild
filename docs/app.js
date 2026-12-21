@@ -108,7 +108,7 @@ if let manifest = try await casClient.lookupActoolManifest(actionKey) {
   ];
 
   const DEPLOY_SNIPPETS = {
-    quickstart: `# 1. Install hyperbuild + hyperbuild-actool
+    quickstart: `# 1. Install hyperbuild + hyperbuild-actool + hyperbuild-ibtool (v0.2.0)
 brew tap froloth/tap
 brew install froloth/tap/hyperbuild
 
@@ -118,37 +118,45 @@ hyperbuild build -- \\
   -scheme MyApp \\
   -destination "generic/platform=iOS Simulator" \\
   build`,
-    hub: `# Run on a shared Mac mini / Mac Studio server (open TCP 9876 & 9877)
-# Included launchd service template: deploy/com.froloth.hyperbuild.hub.plist
-/usr/local/bin/hyperbuild daemon \\
+    hub: `# Run on a shared Mac mini / Mac Studio Hub (open TCP 9876 & 9877)
+# Automatic L1 NVMe LRU eviction (--max-size-gb), L3 NAS/S3 archive, and separated Read/Write RBAC tokens
+/opt/homebrew/bin/hyperbuild daemon \\
   --storage /var/lib/hyperbuild/cas-store \\
+  --l3-dir /mnt/shared-nas/hyperbuild-l3 \\
+  --max-size-gb 120 \\
+  --read-token "$HYPERBUILD_READ_TOKEN" \\
+  --write-token "$HYPERBUILD_WRITE_TOKEN" \\
   --tcp-bind 0.0.0.0:9876 \\
   --cluster-bind 0.0.0.0:9877
 
-# Check live CAS hit rate, deduplicated GB saved, and active cluster nodes
-hyperbuild status --hub 127.0.0.1:9876`,
-    runner: `# Separate-network CI Runners connect over TCP HTTP/2 in read-write mode
+# Check live CAS hit rate, LRU evictions, RBAC status, and active cluster nodes
+hyperbuild status --hub 127.0.0.1:9876 --token "$HYPERBUILD_READ_TOKEN"`,
+    runner: `# Separate-network CI Runners authenticate with Write Token over TCP HTTP/2
 # Use a canonical -derivedDataPath so SwiftPM resource bundle hashes match 100% across hosts
 rm -rf /private/tmp/hb-dd/MyApp
 
 hyperbuild build \\
   --remote-hub cache-hub.internal.example:9876 \\
-  --mode read-write -- \\
+  --mode read-write \\
+  --token "$HYPERBUILD_WRITE_TOKEN" \\
+  --max-size-gb 60 -- \\
   -workspace MyApp.xcworkspace \\
   -scheme MyApp \\
   -derivedDataPath /private/tmp/hb-dd/MyApp \\
   CODE_SIGNING_ALLOWED=NO \\
   build`,
-    localdev: `# Developers pull CI artifacts in read-only mode (0% risk of polluting CI cache)
+    localdev: `# Developers authenticate with Read-Only Token (cryptographically blocked from polluting CI cache)
 hyperbuild build \\
   --remote-hub cache-hub.internal.example:9876 \\
-  --mode read-only -- \\
+  --mode read-only \\
+  --token "$HYPERBUILD_READ_TOKEN" -- \\
   -workspace MyApp.xcworkspace \\
   -scheme MyApp \\
   build
 
-# Optional: generate .xcconfig to accelerate Xcode GUI (Cmd+B) builds directly
-hyperbuild xcode-config > HyperBuild.xcconfig`
+# Optional: Xcode GUI (.xcconfig) + Rattle-style Swift API Signature Early-Cutoff scan
+hyperbuild xcode-config > HyperBuild.xcconfig
+hyperbuild signature-hash Sources/CoreModule`
   };
 
   let currentLang = (navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en";

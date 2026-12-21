@@ -39,11 +39,12 @@ Teams with large iOS and macOS codebases face an ugly tradeoff: live with 3-15 m
 | Drop-in for any `.xcodeproj` / `.xcworkspace` / Tuist / SwiftPM | **✓** | **✓** | - (months of rewrite) | **✓** (0 lines changed) |
 | Sub-file Swift + Clang LLVM CAS deduplication (DWARF + AST DAG) | Local only | Clang only | ✓ | **✓** (Local + WAN Hub) |
 | Cross-path & cross-machine Prefix Mapping (`/tmp` symlink-safe) | Manual | Fragile | ✓ | **✓** (Automatic) |
-| Distributed Asset Catalog (`Assets.car` / `actool`) CAS caching | - | - | Custom rules | **✓** (`hyperbuild-actool`) |
+| Distributed Asset Catalog & Storyboard/XIB (`actool` + `ibtool`) CAS | - | - | Custom rules | **✓** (`hyperbuild-actool` + `hyperbuild-ibtool`) |
 | APFS zero-copy `clonefile(2)` artifact staging & workspace cloning | - | - | - | **✓** (`2.33 ms` clone) |
-| In-flight Singleflight deduplication across concurrent runners | - | - | RBE scheduler | **✓** (`DistributedCluster`) |
+| In-flight Singleflight + Distributed Compile Actors (`DistributedCluster`) | - | - | RBE scheduler | **✓** (`ActionCoordinator` + `RemoteCompileWorker`) |
+| Rattle-style Swift API Signature Early-Cutoff Scanner | - | - | - | **✓** (`hyperbuild signature-hash`) |
 | Multi-tenant host CPU / Unified Memory / Thermal `-jobs` governor | - (swaps RAM) | - | Local resources flag | **✓** (`4.86x` density) |
-| Safe `read-only` developer mode (zero CI cache pollution) | - | - | ✓ | **✓** |
+| Tiered L1 NVMe LRU Auto-GC + L3 NAS/S3 Archive + Read/Write RBAC Tokens | - | - | External service | **✓** (`--max-size-gb`, `--l3-dir`, `--write-token`) |
 
 ---
 
@@ -81,7 +82,7 @@ Every number below is an empirical **100% Clean Build** (`rm -rf DerivedData` ex
 
 ## Install
 
-HyperSwiftBuild ships as **two self-contained native macOS arm64 binaries** (`hyperbuild` and `hyperbuild-actool`) linking only system frameworks under `/usr/lib/swift`.
+HyperSwiftBuild ships as **three self-contained native macOS arm64 binaries** (`hyperbuild`, `hyperbuild-actool`, and `hyperbuild-ibtool`) linking only system frameworks under `/usr/lib/swift`.
 
 ### Homebrew (Recommended)
 
@@ -101,8 +102,8 @@ curl -fsSL https://raw.githubusercontent.com/Froloth/HyperSwiftBuild/main/script
 ```bash
 git clone https://github.com/Froloth/HyperSwiftBuild.git
 cd HyperSwiftBuild
-./scripts/package-release.sh 0.1.0
-sudo tar -xzf dist/hyperbuild-0.1.0-macos-arm64.tar.gz -C /usr/local --strip-components=0
+./scripts/package-release.sh 0.2.0
+sudo tar -xzf dist/hyperbuild-0.2.0-macos-arm64.tar.gz -C /usr/local --strip-components=0
 ```
 
 ---
@@ -125,50 +126,62 @@ hyperbuild build -- \
 
 HyperSwiftBuild uses explicit TCP HTTP/2 gRPC + seed-based `DistributedCluster` peering (zero multicast/mDNS dependency), so CI Runners across separate subnets/VPCs and remote developers on home Wi-Fi share one unified cache.
 
-**On the Central Remote Cache Hub (open TCP ports `9876` and `9877`):**
+**On the Central Remote Cache Hub (open TCP ports `9876` and `9877`, with optional L1 quota, L3 NAS/S3 archive, and separated Read/Write RBAC tokens):**
 
 ```bash
 hyperbuild daemon \
   --storage /var/lib/hyperbuild/cas-store \
+  --l3-dir /mnt/shared-nas/hyperbuild-l3 \
+  --max-size-gb 120 \
+  --read-token "$HYPERBUILD_READ_TOKEN" \
+  --write-token "$HYPERBUILD_WRITE_TOKEN" \
   --tcp-bind 0.0.0.0:9876 \
   --cluster-bind 0.0.0.0:9877
 ```
 
-**On CI Runners (`read-write` mode - consumes and populates the shared Hub):**
+**On CI Runners (`read-write` mode with write token - consumes and populates the shared Hub):**
 
 ```bash
 # Optional persistent background daemon via launchd (see deploy/com.froloth.hyperbuild.runner.plist)
 hyperbuild daemon \
   --remote-hub cache-hub.example.com:9876 \
   --mode read-write \
+  --token "$HYPERBUILD_WRITE_TOKEN" \
+  --max-size-gb 60 \
   --cluster-seed cache-hub.example.com:9877 &
 
 # Use a consistent canonical -derivedDataPath across runners so SwiftPM resource_bundle_accessor.swift hashes match 100%
 rm -rf /private/tmp/hb-dd/MyApp
-hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-write -- \
+hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-write --token "$HYPERBUILD_WRITE_TOKEN" -- \
   -workspace MyApp.xcworkspace \
   -scheme MyApp \
   -derivedDataPath /private/tmp/hb-dd/MyApp \
   build
 ```
 
-**On Developer Macs (`read-only` mode - pulls CI cache safely without ever polluting remote storage):**
+**On Developer Macs (`read-only` mode with read token - pulls CI cache safely with cryptographic cache-poisoning protection):**
 
 ```bash
-hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-only -- \
+hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-only --token "$HYPERBUILD_READ_TOKEN" -- \
   -workspace MyApp.xcworkspace \
   -scheme MyApp \
   build
 ```
 
-### 3. Xcode IDE (`⌘B`) Integration, Telemetry & Instant APFS Workspaces
+### 3. Xcode IDE (`⌘B`) Integration, LRU Garbage Collection, Signature Early-Cutoff & APFS Workspaces
 
 ```bash
-# Generate an .xcconfig snippet for accelerating Xcode GUI (Cmd+B) builds
+# Generate an .xcconfig snippet for accelerating Xcode GUI (Cmd+B) builds (injects CAS + actool + ibtool)
 hyperbuild xcode-config > HyperBuild.xcconfig
 
-# Inspect live Action Cache / CAS hit rates, deduplicated bytes saved, and HostGovernor CPU/RAM/thermal state
+# Inspect live Action Cache / CAS hit rates, LRU evictions, RBAC state, and HostGovernor CPU/RAM/thermal state
 hyperbuild status
+
+# Trigger on-demand LRU garbage collection down to a target L1 NVMe budget (cold blobs stay safe in L3)
+hyperbuild gc --max-size-gb 40
+
+# Rattle-style Swift API signature hash scan (unchanged when editing method bodies or comments)
+hyperbuild signature-hash Sources/MyCoreModule
 
 # Clone a multi-gigabyte repository into an isolated runner slot in ~2 ms with zero disk duplication
 hyperbuild clone-workspace /path/to/base-repo /path/to/runner-slot-2
@@ -193,11 +206,12 @@ Xcode / xcodebuild
 | Module | Responsibility |
 | --- | --- |
 | `Sources/HyperCASProtocol` | Binary-verified Protobuf wire codec for Xcode's `/compilation_cache_service.cas.v1.CASDBService/{Get,Put,Load,Save}` and `/compilation_cache_service.keyvalue.v1.KeyValueDB/{GetValue,PutValue}` contracts |
-| `Sources/HyperStorageEngine` | Hardware-accelerated SHA-256 content-addressable store, APFS `clonefile(2)` zero-copy staging for blobs >= 32 KB, hot in-memory index, and `NIOHTTP2` WAN client |
-| `Sources/HyperDistributedMesh` | Apple `swift-distributed-actors` (`ClusterSystem`) `distributed actor ActionCoordinator` preventing duplicate concurrent compilation (Cache Stampede) with automatic stale-lease recovery |
-| `Sources/HyperHostGovernor` | Mach `host_statistics64` available memory monitor, Apple Silicon P-core/E-core weighted scheduler, `thermalState` throttling guard, and `APFSWorkspaceCloner` |
-| `Sources/HyperCASDaemon` | Dual-transport `NIOHTTP2` gRPC server (Unix Domain Socket for local zero-copy + TCP for cross-network Remote Hub serving) |
-| `Sources/HyperActoolShim` | `hyperbuild-actool` executable replacing single-threaded `actool` runs with content-addressed CAS materialization and valid `llbuild` binary dependency-info generation |
+| `Sources/HyperStorageEngine` | Hardware-accelerated SHA-256 content-addressable store, APFS `clonefile(2)` zero-copy staging, automatic LRU disk eviction (`--max-size-gb`), L3 archive read/write-through (`--l3-dir`), and Bearer-authenticated `NIOHTTP2` WAN client |
+| `Sources/HyperDistributedMesh` | Apple `swift-distributed-actors` (`ClusterSystem`) `ActionCoordinator` (Singleflight Cache-Stampede prevention) and `RemoteCompileWorker` distributed compilation actor |
+| `Sources/HyperHostGovernor` | Mach `host_statistics64` memory monitor, Apple Silicon P-core/E-core weighted scheduler, `thermalState` guard, `APFSWorkspaceCloner`, and Rattle-inspired `SignatureCutoffScanner` |
+| `Sources/HyperCASDaemon` | Dual-transport `NIOHTTP2` gRPC server (Unix Domain Socket for local zero-copy + TCP with separated Read/Write Bearer Token RBAC for cross-network Remote Hub serving) |
+| `Sources/HyperActoolShim` | `hyperbuild-actool` (`ASSETCATALOG_EXEC`) replacing single-threaded `actool` runs with content-addressed CAS materialization and `llbuild` binary dependency-info generation |
+| `Sources/HyperIbtoolShim` | `hyperbuild-ibtool` (`IBC_EXEC`) caching Storyboard (`.storyboardc`) and XIB (`.nib`) compilation artifacts inside the unified CAS graph |
 | `Sources/HyperBuildCLI` | Zero-migration `hyperbuild` wrapper auto-injecting Explicit Modules, symlink-resolved Prefix Mapping (`/^src`, `/^objroot`, `/^symroot`, `/^dd`, `/^ws`), SwiftSyntax prebuilts, and `SDKStatCaches.noindex` seeding |
 
 ---

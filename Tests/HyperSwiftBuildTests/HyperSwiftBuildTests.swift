@@ -208,4 +208,223 @@ struct HyperSwiftBuildTests {
         let activeAfter = await gov.activeBuildCount()
         #expect(activeAfter == 0)
     }
+
+    @Test("Remote Hub enforces separated Read/Write Bearer Token RBAC against cache poisoning")
+    func bearerTokenRBACEnforcement() async throws {
+        let shortID = String(UUID().uuidString.prefix(8))
+        let tempBase = URL(fileURLWithPath: "/tmp/hb-auth-\(shortID)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let hubServer = try await HyperCASServer(config: HyperCASServerConfig(
+            unixSocketPath: tempBase.appendingPathComponent("hub.sock").path,
+            tcpBindHost: "127.0.0.1",
+            tcpBindPort: 0,
+            storageDirectory: tempBase.appendingPathComponent("hub-store", isDirectory: true),
+            cacheMode: .localOnly,
+            readToken: "ro-dev-token-2026",
+            writeToken: "rw-ci-runner-token-2026"
+        ))
+        try await hubServer.start()
+        guard let port = hubServer.boundTCPPort else {
+            Issue.record("Hub failed to bind TCP")
+            await hubServer.shutdown()
+            return
+        }
+
+        let anonClient = HyperGRPCClient(endpoint: .tcp(host: "127.0.0.1", port: port))
+        let roClient = HyperGRPCClient(endpoint: .tcp(host: "127.0.0.1", port: port), bearerToken: "ro-dev-token-2026")
+        let rwClient = HyperGRPCClient(endpoint: .tcp(host: "127.0.0.1", port: port), bearerToken: "rw-ci-runner-token-2026")
+
+        let samplePut = CASPutRequest(data: CASObject(
+            blob: CASBytes(contents: .data(Data("verified-ci-artifact".utf8))),
+            references: []
+        )).encodeProto()
+
+        // 1. Anonymous TCP client must be denied on both read and write
+        do {
+            _ = try await anonClient.unaryCall(path: HyperGRPCPath.controlStats, requestProtobuf: Data())
+            Issue.record("Anonymous client should have been rejected")
+        } catch let err as NSError {
+            #expect(err.code == 7)
+        }
+
+        // 2. Read-only developer token must be denied on write (prevents cache poisoning)
+        do {
+            _ = try await roClient.unaryCall(path: HyperGRPCPath.casPut, requestProtobuf: samplePut)
+            Issue.record("Read-only token should have been rejected on CAS Put")
+        } catch let err as NSError {
+            #expect(err.code == 7)
+        }
+
+        // 3. Write-authorized CI token succeeds on write
+        let putRespRaw = try await rwClient.unaryCall(path: HyperGRPCPath.casPut, requestProtobuf: samplePut)
+        let putResp = try CASPutResponse.decodeProto(putRespRaw)
+        guard case .casID(let storedID) = putResp.contents else {
+            Issue.record("Expected CAS ID from authorized write")
+            await hubServer.shutdown()
+            return
+        }
+
+        // 4. Read-only developer token succeeds on read & telemetry
+        let getRespRaw = try await roClient.unaryCall(
+            path: HyperGRPCPath.casGet,
+            requestProtobuf: CASGetRequest(casID: storedID).encodeProto()
+        )
+        let getResp = try CASGetResponse.decodeProto(getRespRaw)
+        #expect(getResp.outcome == .success)
+
+        let statsRaw = try await roClient.unaryCall(path: HyperGRPCPath.controlStats, requestProtobuf: Data())
+        let stats = try JSONDecoder().decode(DaemonTelemetrySnapshot.self, from: statsRaw)
+        #expect(stats.authEnabled == true)
+
+        await anonClient.shutdown()
+        await roClient.shutdown()
+        await rwClient.shutdown()
+        await hubServer.shutdown()
+    }
+
+    @Test("LRU Garbage Collection evicts cold L1 blobs and seamlessly re-promotes from L3 archive")
+    func lruGarbageCollectionAndL3ArchiveTier() async throws {
+        let shortID = String(UUID().uuidString.prefix(8))
+        let tempBase = URL(fileURLWithPath: "/tmp/hb-gc-\(shortID)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let l1Dir = tempBase.appendingPathComponent("l1", isDirectory: true)
+        let l3Dir = tempBase.appendingPathComponent("l3-nas", isDirectory: true)
+        let store = try TieredCASStore(
+            rootDirectory: l1Dir,
+            cacheMode: .localOnly,
+            maxStorageBytes: nil,
+            l3ArchiveDirectory: l3Dir
+        )
+
+        let payload1 = Data(repeating: 0x11, count: 32_768)
+        let payload2 = Data(repeating: 0x22, count: 32_768)
+        let payload3 = Data(repeating: 0x33, count: 32_768)
+
+        guard case .casID(let id1) = (await store.putObject(CASObject(blob: .init(contents: .data(payload1))))).contents else {
+            Issue.record("Failed to store id1"); return
+        }
+        try await Task.sleep(for: .milliseconds(25))
+        guard case .casID(let id2) = (await store.putObject(CASObject(blob: .init(contents: .data(payload2))))).contents else {
+            Issue.record("Failed to store id2"); return
+        }
+        try await Task.sleep(for: .milliseconds(25))
+        guard case .casID = (await store.putObject(CASObject(blob: .init(contents: .data(payload3))))).contents else {
+            Issue.record("Failed to store id3"); return
+        }
+        try await Task.sleep(for: .milliseconds(25))
+
+        // Touch id1 so id2 and id3 are older than id1 (id2 is oldest)
+        let touch1 = await store.getObject(casID: id1, writeToDisk: false, allowZeroCopyFilePath: false)
+        #expect(touch1.outcome == .success)
+
+        // Evict down to 40 KB -> must evict 2 oldest blobs (id2 and id3), keeping hot id1
+        let gcResp = await store.runGarbageCollection(targetMaxBytes: 40_000)
+        #expect(gcResp.evictedBlobs == 2)
+        #expect(gcResp.remainingBytes == 32_768)
+
+        // Fetching evicted id2 must transparently promote it back from L3 persistent archive!
+        let restored2 = await store.getObject(casID: id2, writeToDisk: false, allowZeroCopyFilePath: false)
+        #expect(restored2.outcome == .success)
+        if case .data(let obj2) = restored2.contents, case .data(let raw2) = obj2.blob.contents {
+            #expect(raw2 == payload2)
+        } else {
+            Issue.record("Expected restored L3 payload for id2")
+        }
+    }
+
+    @Test("Rattle-style SignatureCutoffScanner preserves API hash on body edits and RemoteCompileWorker executes")
+    func signatureEarlyCutoffAndRemoteWorker() async throws {
+        let shortID = String(UUID().uuidString.prefix(8))
+        let tempBase = URL(fileURLWithPath: "/tmp/hb-sig-\(shortID)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempBase, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let fileURL = tempBase.appendingPathComponent("PricingEngine.swift")
+        try """
+        import Foundation
+
+        public struct PricingEngine: Sendable {
+            public let taxRate: Double
+
+            public init(taxRate: Double) {
+                self.taxRate = taxRate
+            }
+
+            public func total(subtotal: Double) -> Double {
+                return subtotal * (1.0 + taxRate)
+            }
+        }
+        """.write(to: fileURL, atomically: true, encoding: .utf8)
+
+        let scan1 = try SignatureCutoffScanner.scan(path: tempBase)
+
+        // Modify function body, add nested comments, and add a private helper method -> API signature must NOT change
+        try """
+        import Foundation
+
+        /* Multi-line /* nested */ optimization note */
+        public struct PricingEngine: Sendable {
+            public let taxRate: Double
+
+            public init(taxRate: Double) {
+                // Clamp negative values internally
+                self.taxRate = max(0.0, taxRate)
+            }
+
+            public func total(subtotal: Double) -> Double {
+                let raw = subtotal + (subtotal * taxRate)
+                return roundToCents(raw)
+            }
+
+            private func roundToCents(_ value: Double) -> Double {
+                (value * 100.0).rounded() / 100.0
+            }
+        }
+        """.write(to: fileURL, atomically: true, encoding: .utf8)
+
+        let scan2 = try SignatureCutoffScanner.scan(path: tempBase)
+        #expect(scan1.apiSignatureHashHex == scan2.apiSignatureHashHex)
+        #expect(scan1.fullSourceHashHex != scan2.fullSourceHashHex)
+
+        // Change public method signature -> API signature MUST change
+        try """
+        import Foundation
+
+        public struct PricingEngine: Sendable {
+            public let taxRate: Double
+
+            public init(taxRate: Double) {
+                self.taxRate = max(0.0, taxRate)
+            }
+
+            public func total(subtotal: Double, discountRate: Double = 0.0) -> Double {
+                let discounted = subtotal * (1.0 - discountRate)
+                return discounted * (1.0 + taxRate)
+            }
+        }
+        """.write(to: fileURL, atomically: true, encoding: .utf8)
+
+        let scan3 = try SignatureCutoffScanner.scan(path: tempBase)
+        #expect(scan3.apiSignatureHashHex != scan2.apiSignatureHashHex)
+
+        // Verify distributed RemoteCompileWorker execution
+        let mesh = await HyperClusterMesh { spec in
+            let out = KVValue(entries: ["object": Data("compiled-\(spec.moduleName)".utf8)])
+            return (0, out, "")
+        }
+        let spec = RemoteCompileSpec(
+            actionKey: Data("CompileSwift:PricingEngine".utf8),
+            moduleName: "PricingEngine",
+            targetTriple: "arm64-apple-ios-simulator",
+            apiSignatureHash: scan3.apiSignatureHashHex
+        )
+        let result = try await mesh.localWorker.executeCompile(spec)
+        #expect(result.exitCode == 0)
+        #expect(result.outputKV?.entries["object"] == Data("compiled-PricingEngine".utf8))
+        let caps = try await mesh.localWorker.capabilities()
+        #expect(caps.completedJobs == 1)
+        await mesh.shutdown()
+    }
 }

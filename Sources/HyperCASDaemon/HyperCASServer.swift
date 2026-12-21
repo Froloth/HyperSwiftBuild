@@ -21,6 +21,11 @@ public struct HyperCASServerConfig: Sendable {
     public var clusterBindHost: String?
     public var clusterBindPort: Int?
     public var clusterSeeds: [(host: String, port: Int)]
+    public var readToken: String?
+    public var writeToken: String?
+    public var remoteBearerToken: String?
+    public var maxStorageBytes: Int64?
+    public var l3ArchiveDirectory: URL?
 
     public init(
         unixSocketPath: String,
@@ -32,7 +37,12 @@ public struct HyperCASServerConfig: Sendable {
         remoteHubPort: Int? = nil,
         clusterBindHost: String? = nil,
         clusterBindPort: Int? = nil,
-        clusterSeeds: [(host: String, port: Int)] = []
+        clusterSeeds: [(host: String, port: Int)] = [],
+        readToken: String? = nil,
+        writeToken: String? = nil,
+        remoteBearerToken: String? = nil,
+        maxStorageBytes: Int64? = nil,
+        l3ArchiveDirectory: URL? = nil
     ) {
         self.unixSocketPath = unixSocketPath
         self.tcpBindHost = tcpBindHost
@@ -44,6 +54,11 @@ public struct HyperCASServerConfig: Sendable {
         self.clusterBindHost = clusterBindHost
         self.clusterBindPort = clusterBindPort
         self.clusterSeeds = clusterSeeds
+        self.readToken = readToken
+        self.writeToken = writeToken
+        self.remoteBearerToken = remoteBearerToken
+        self.maxStorageBytes = maxStorageBytes
+        self.l3ArchiveDirectory = l3ArchiveDirectory
     }
 }
 
@@ -72,7 +87,11 @@ public final class HyperCASServer: @unchecked Sendable {
         self.group = MultiThreadedEventLoopGroup(numberOfThreads: threads)
 
         if let rHost = config.remoteHubHost, let rPort = config.remoteHubPort {
-            self.remoteClient = HyperGRPCClient(endpoint: .tcp(host: rHost, port: rPort), group: group)
+            self.remoteClient = HyperGRPCClient(
+                endpoint: .tcp(host: rHost, port: rPort),
+                bearerToken: config.remoteBearerToken,
+                group: group
+            )
         } else {
             self.remoteClient = nil
         }
@@ -80,7 +99,9 @@ public final class HyperCASServer: @unchecked Sendable {
         self.store = try TieredCASStore(
             rootDirectory: config.storageDirectory,
             cacheMode: config.cacheMode,
-            remoteClient: remoteClient
+            remoteClient: remoteClient,
+            maxStorageBytes: config.maxStorageBytes,
+            l3ArchiveDirectory: config.l3ArchiveDirectory
         )
         self.governor = try HostResourceGovernor(baseDirectory: config.storageDirectory)
         self.mesh = await HyperClusterMesh(
@@ -101,12 +122,16 @@ public final class HyperCASServer: @unchecked Sendable {
         let storeRef = self.store
         let meshRef = self.mesh
         let govRef = self.governor
+        let readTok = config.readToken
+        let writeTok = config.writeToken
 
         let unixBootstrap = makeBootstrap(
             store: storeRef,
             mesh: meshRef,
             governor: govRef,
-            isLocalUnixSocket: true
+            isLocalUnixSocket: true,
+            readToken: readTok,
+            writeToken: writeTok
         )
         self.unixChannel = try await unixBootstrap.bind(unixDomainSocketPath: config.unixSocketPath).get()
 
@@ -115,7 +140,9 @@ public final class HyperCASServer: @unchecked Sendable {
                 store: storeRef,
                 mesh: meshRef,
                 governor: govRef,
-                isLocalUnixSocket: false
+                isLocalUnixSocket: false,
+                readToken: readTok,
+                writeToken: writeTok
             )
             self.tcpChannel = try await tcpBootstrap.bind(host: host, port: port).get()
         }
@@ -146,7 +173,9 @@ public final class HyperCASServer: @unchecked Sendable {
         store: TieredCASStore,
         mesh: HyperClusterMesh,
         governor: HostResourceGovernor,
-        isLocalUnixSocket: Bool
+        isLocalUnixSocket: Bool,
+        readToken: String?,
+        writeToken: String?
     ) -> ServerBootstrap {
         ServerBootstrap(group: group)
             .serverChannelOption(ChannelOptions.backlog, value: 256)
@@ -161,7 +190,9 @@ public final class HyperCASServer: @unchecked Sendable {
                             store: store,
                             mesh: mesh,
                             governor: governor,
-                            isLocalUnixSocket: isLocalUnixSocket
+                            isLocalUnixSocket: isLocalUnixSocket,
+                            readToken: readToken,
+                            writeToken: writeToken
                         )
                     )
                 }.map { _ in () }
@@ -177,8 +208,11 @@ private final class GRPCStreamServerHandler: ChannelInboundHandler, @unchecked S
     private let mesh: HyperClusterMesh
     private let governor: HostResourceGovernor
     private let isLocalUnixSocket: Bool
+    private let readToken: String?
+    private let writeToken: String?
 
     private var requestPath: String = ""
+    private var authorizationHeader: String?
     private var requestBody = Data()
     private var dispatched = false
 
@@ -186,12 +220,16 @@ private final class GRPCStreamServerHandler: ChannelInboundHandler, @unchecked S
         store: TieredCASStore,
         mesh: HyperClusterMesh,
         governor: HostResourceGovernor,
-        isLocalUnixSocket: Bool
+        isLocalUnixSocket: Bool,
+        readToken: String?,
+        writeToken: String?
     ) {
         self.store = store
         self.mesh = mesh
         self.governor = governor
         self.isLocalUnixSocket = isLocalUnixSocket
+        self.readToken = readToken
+        self.writeToken = writeToken
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -199,6 +237,7 @@ private final class GRPCStreamServerHandler: ChannelInboundHandler, @unchecked S
         switch frame {
         case .headers(let hdrs):
             requestPath = hdrs.headers.first(name: ":path") ?? ""
+            authorizationHeader = hdrs.headers.first(name: "authorization")
             if hdrs.endStream {
                 dispatchRPC(context: context)
             }
@@ -219,12 +258,32 @@ private final class GRPCStreamServerHandler: ChannelInboundHandler, @unchecked S
         dispatched = true
 
         let path = self.requestPath
+        let authHdr = self.authorizationHeader
         let rawFrame = self.requestBody
         let store = self.store
         let mesh = self.mesh
         let governor = self.governor
-        let allowZeroCopyPath = self.isLocalUnixSocket
+        let isLocal = self.isLocalUnixSocket
+        let readToken = self.readToken
+        let writeToken = self.writeToken
         let channel = context.channel
+
+        if !Self.authorizeRequest(
+            path: path,
+            authorizationHeader: authHdr,
+            isLocalUnixSocket: isLocal,
+            readToken: readToken,
+            writeToken: writeToken
+        ) {
+            Self.writeGRPCError(
+                channel: channel,
+                status: 7,
+                message: "Permission denied: valid Bearer token required for \(path)"
+            )
+            return
+        }
+
+        let authEnabled = (readToken != nil || writeToken != nil)
 
         Task {
             do {
@@ -235,7 +294,8 @@ private final class GRPCStreamServerHandler: ChannelInboundHandler, @unchecked S
                     store: store,
                     mesh: mesh,
                     governor: governor,
-                    allowZeroCopyFilePath: allowZeroCopyPath
+                    allowZeroCopyFilePath: isLocal,
+                    authEnabled: authEnabled
                 )
                 let framed = GRPCFrameCodec.pack(responsePayload)
                 channel.eventLoop.execute {
@@ -250,13 +310,90 @@ private final class GRPCStreamServerHandler: ChannelInboundHandler, @unchecked S
         }
     }
 
+    private static func authorizeRequest(
+        path: String,
+        authorizationHeader: String?,
+        isLocalUnixSocket: Bool,
+        readToken: String?,
+        writeToken: String?
+    ) -> Bool {
+        // Local Unix Domain Socket is gated by OS user permissions and invoked directly by Xcode's CAS plugin.
+        if isLocalUnixSocket {
+            return true
+        }
+        let cleanRead = (readToken?.isEmpty == false) ? readToken : nil
+        let cleanWrite = (writeToken?.isEmpty == false) ? writeToken : nil
+        if cleanRead == nil && cleanWrite == nil {
+            return true
+        }
+
+        let presentedToken: String? = {
+            guard let hdr = authorizationHeader?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                return nil
+            }
+            if hdr.lowercased().hasPrefix("bearer ") {
+                let tok = String(hdr.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+                return tok.isEmpty ? nil : tok
+            }
+            return nil
+        }()
+
+        let isWriteOperation: Bool
+        switch path {
+        case HyperGRPCPath.casPut,
+             HyperGRPCPath.casSave,
+             HyperGRPCPath.kvPutValue,
+             HyperGRPCPath.controlRunGC,
+             HyperGRPCPath.controlAcquireSlot,
+             HyperGRPCPath.controlReleaseSlot:
+            isWriteOperation = true
+        default:
+            isWriteOperation = false
+        }
+
+        if isWriteOperation {
+            guard let cleanWrite, let presentedToken else {
+                return false
+            }
+            return constantTimeEquals(presentedToken, cleanWrite)
+        } else {
+            // Read / telemetry operation
+            guard let cleanRead else {
+                // Only writeToken was configured: allow open read-only pulls inside trusted networks while blocking unauthenticated writes.
+                return true
+            }
+            guard let presentedToken else {
+                return false
+            }
+            if constantTimeEquals(presentedToken, cleanRead) {
+                return true
+            }
+            if let cleanWrite, constantTimeEquals(presentedToken, cleanWrite) {
+                return true
+            }
+            return false
+        }
+    }
+
+    private static func constantTimeEquals(_ a: String, _ b: String) -> Bool {
+        let aBytes = Array(a.utf8)
+        let bBytes = Array(b.utf8)
+        guard aBytes.count == bBytes.count else { return false }
+        var diff: UInt8 = 0
+        for i in 0 ..< aBytes.count {
+            diff |= aBytes[i] ^ bBytes[i]
+        }
+        return diff == 0
+    }
+
     private static func routeRPC(
         path: String,
         payload: Data,
         store: TieredCASStore,
         mesh: HyperClusterMesh,
         governor: HostResourceGovernor,
-        allowZeroCopyFilePath: Bool
+        allowZeroCopyFilePath: Bool,
+        authEnabled: Bool
     ) async throws -> Data {
         switch path {
         case HyperGRPCPath.kvGetValue:
@@ -309,9 +446,21 @@ private final class GRPCStreamServerHandler: ChannelInboundHandler, @unchecked S
                 totalPhysicalCores: hw.totalPhysicalCores,
                 availableMemoryMB: hw.availableMemoryMB,
                 thermalState: hw.thermalDescription,
-                clusterMemberCount: members
+                clusterMemberCount: members,
+                authEnabled: authEnabled
             )
             return try JSONEncoder().encode(snap)
+
+        case HyperGRPCPath.controlRunGC:
+            let targetBytes: Int64
+            if payload.isEmpty {
+                targetBytes = store.maxStorageBytes ?? 0
+            } else {
+                let req = try JSONDecoder().decode(GCRequest.self, from: payload)
+                targetBytes = req.targetMaxBytes
+            }
+            let resp = await store.runGarbageCollection(targetMaxBytes: targetBytes)
+            return try JSONEncoder().encode(resp)
 
         case HyperGRPCPath.controlAcquireSlot:
             let req = try JSONDecoder().decode(SlotLeaseRequest.self, from: payload)

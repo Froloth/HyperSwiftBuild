@@ -28,9 +28,11 @@ public final class HyperGRPCClient: Sendable {
     private let group: EventLoopGroup
     private let ownsGroup: Bool
     public let endpoint: Endpoint
+    private let bearerToken: String?
 
-    public init(endpoint: Endpoint, group: EventLoopGroup? = nil) {
+    public init(endpoint: Endpoint, bearerToken: String? = nil, group: EventLoopGroup? = nil) {
         self.endpoint = endpoint
+        self.bearerToken = bearerToken
         if let group {
             self.group = group
             self.ownsGroup = false
@@ -95,14 +97,18 @@ public final class HyperGRPCClient: Sendable {
             stream.pipeline.addHandler(ClientUnaryResponseHandler(promise: responsePromise))
         }.get()
 
-        let headers = HPACKHeaders([
+        var headerPairs: [(String, String)] = [
             (":method", "POST"),
             (":scheme", "http"),
             (":path", path),
             (":authority", authority),
             ("content-type", "application/grpc"),
             ("te", "trailers")
-        ])
+        ]
+        if let bearerToken, !bearerToken.isEmpty {
+            headerPairs.append(("authorization", "Bearer \(bearerToken)"))
+        }
+        let headers = HPACKHeaders(headerPairs)
         streamChannel.write(HTTP2Frame.FramePayload.headers(.init(headers: headers, endStream: false)), promise: nil)
 
         // Chunk large frames into 16KB HTTP/2 DATA frames so standard HTTP/2 SETTINGS_MAX_FRAME_SIZE is always respected.
@@ -194,19 +200,22 @@ public actor TieredCASStore {
         var references: [Data]
     }
 
-    public let rootDirectory: URL
+    public nonisolated let rootDirectory: URL
     private let blobsDir: URL
     private let objectsDir: URL
     private let kvDir: URL
     private let stagingDir: URL
 
-    public let cacheMode: CacheSyncMode
+    public nonisolated let cacheMode: CacheSyncMode
     private let remoteClient: HyperGRPCClient?
+    public nonisolated let maxStorageBytes: Int64?
+    public nonisolated let l3ArchiveDirectory: URL?
 
     // Hot in-memory indices
     private var kvIndex: [Data: KVValue] = [:]
     private var objectIndex: [Data: ObjectMeta] = [:]
     private var knownBlobSizes: [String: Int] = [:]
+    private var blobLastAccess: [String: Date] = [:]
 
     // Live telemetry
     private var kvHits = 0
@@ -221,11 +230,15 @@ public actor TieredCASStore {
     private var bytesStoredUnique: Int64 = 0
     private var bytesDeduplicatedSaved: Int64 = 0
     private var zeroCopyCloneHits = 0
+    private var evictedBlobsTotal = 0
+    private var evictedBytesTotal: Int64 = 0
 
     public init(
         rootDirectory: URL,
         cacheMode: CacheSyncMode = .localOnly,
-        remoteClient: HyperGRPCClient? = nil
+        remoteClient: HyperGRPCClient? = nil,
+        maxStorageBytes: Int64? = nil,
+        l3ArchiveDirectory: URL? = nil
     ) throws {
         self.rootDirectory = rootDirectory
         self.blobsDir = rootDirectory.appendingPathComponent("blobs", isDirectory: true)
@@ -234,10 +247,17 @@ public actor TieredCASStore {
         self.stagingDir = rootDirectory.appendingPathComponent("staging", isDirectory: true)
         self.cacheMode = cacheMode
         self.remoteClient = remoteClient
+        self.maxStorageBytes = maxStorageBytes
+        self.l3ArchiveDirectory = l3ArchiveDirectory
 
         let fm = FileManager.default
         for dir in [blobsDir, objectsDir, kvDir, stagingDir] {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        if let l3 = l3ArchiveDirectory {
+            for sub in ["blobs", "objects", "kv"] {
+                try? fm.createDirectory(at: l3.appendingPathComponent(sub, isDirectory: true), withIntermediateDirectories: true)
+            }
         }
 
         // Clean ephemeral staging files from previous daemon sessions
@@ -248,28 +268,45 @@ public actor TieredCASStore {
         }
 
         // Warm in-memory KV & Object index from existing L1 store on startup
-        let initial = Self.loadInitialIndices(kvDir: kvDir, objectsDir: objectsDir)
+        let initial = Self.loadInitialIndices(kvDir: kvDir, objectsDir: objectsDir, blobsDir: blobsDir)
         self.kvIndex = initial.kvIndex
         self.objectIndex = initial.objectIndex
         self.knownBlobSizes = initial.knownBlobSizes
+        self.blobLastAccess = initial.blobLastAccess
         self.bytesStoredUnique = initial.bytesStoredUnique
     }
 
     private static func loadInitialIndices(
         kvDir: URL,
-        objectsDir: URL
+        objectsDir: URL,
+        blobsDir: URL
     ) -> (
         kvIndex: [Data: KVValue],
         objectIndex: [Data: ObjectMeta],
         knownBlobSizes: [String: Int],
+        blobLastAccess: [String: Date],
         bytesStoredUnique: Int64
     ) {
         var kvIndex: [Data: KVValue] = [:]
         var objectIndex: [Data: ObjectMeta] = [:]
         var knownBlobSizes: [String: Int] = [:]
+        var blobLastAccess: [String: Date] = [:]
         var bytesStoredUnique: Int64 = 0
 
         let fm = FileManager.default
+        if let blobShards = try? fm.contentsOfDirectory(at: blobsDir, includingPropertiesForKeys: nil) {
+            for shard in blobShards {
+                guard let files = try? fm.contentsOfDirectory(at: shard, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]) else { continue }
+                for file in files where file.pathExtension == "blob" {
+                    let hex = file.deletingPathExtension().lastPathComponent
+                    let vals = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                    let sz = vals?.fileSize ?? 0
+                    knownBlobSizes[hex] = sz
+                    blobLastAccess[hex] = vals?.contentModificationDate ?? Date.distantPast
+                    bytesStoredUnique += Int64(sz)
+                }
+            }
+        }
         if let kvShards = try? fm.contentsOfDirectory(at: kvDir, includingPropertiesForKeys: nil) {
             for shard in kvShards {
                 guard let files = try? fm.contentsOfDirectory(at: shard, includingPropertiesForKeys: nil) else { continue }
@@ -293,15 +330,11 @@ public actor TieredCASStore {
                        let raw = try? Data(contentsOf: file),
                        let meta = try? decoder.decode(ObjectMeta.self, from: raw) {
                         objectIndex[idData] = meta
-                        if knownBlobSizes[meta.blobSHA256Hex] == nil {
-                            knownBlobSizes[meta.blobSHA256Hex] = meta.blobSize
-                            bytesStoredUnique += Int64(meta.blobSize)
-                        }
                     }
                 }
             }
         }
-        return (kvIndex, objectIndex, knownBlobSizes, bytesStoredUnique)
+        return (kvIndex, objectIndex, knownBlobSizes, blobLastAccess, bytesStoredUnique)
     }
 
     // MARK: - KeyValueDB Operations
@@ -318,6 +351,16 @@ public actor TieredCASStore {
             kvIndex[key] = decoded
             kvHits += 1
             return KVGetValueResponse(outcome: .success, contents: .value(decoded))
+        }
+
+        // L3 persistent archive read-through (NFS / SMB / S3FS / external volume)
+        if let l3 = l3ArchiveDirectory {
+            let l3URL = shardedURL(base: l3.appendingPathComponent("kv", isDirectory: true), hex: key.hexEncoded, ext: "kv")
+            if let raw = try? Data(contentsOf: l3URL), let decoded = try? KVValue.decodeProto(raw) {
+                persistKVLocally(key: key, value: decoded, mirrorToL3: false)
+                kvHits += 1
+                return KVGetValueResponse(outcome: .success, contents: .value(decoded))
+            }
         }
 
         // Remote Hub read-through for cross-network Runners & local developers
@@ -351,11 +394,18 @@ public actor TieredCASStore {
         return KVPutValueResponse(error: nil)
     }
 
-    private func persistKVLocally(key: Data, value: KVValue) {
+    private func persistKVLocally(key: Data, value: KVValue, mirrorToL3: Bool = true) {
         kvIndex[key] = value
+        let encoded = value.encodeProto()
         let url = shardedURL(base: kvDir, hex: key.hexEncoded, ext: "kv")
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? value.encodeProto().write(to: url, options: .atomic)
+        try? encoded.write(to: url, options: .atomic)
+
+        if mirrorToL3, let l3 = l3ArchiveDirectory {
+            let l3URL = shardedURL(base: l3.appendingPathComponent("kv", isDirectory: true), hex: key.hexEncoded, ext: "kv")
+            try? FileManager.default.createDirectory(at: l3URL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? encoded.write(to: l3URL, options: .atomic)
+        }
     }
 
     // MARK: - CASDBService Operations (Put / Get / Save / Load)
@@ -382,14 +432,11 @@ public actor TieredCASStore {
                     blobSize: blobSize,
                     references: object.references.map(\.id)
                 )
-                objectIndex[casIDData] = meta
-                let metaURL = shardedURL(base: objectsDir, hex: casID.hexString, ext: "json")
-                try FileManager.default.createDirectory(at: metaURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                let encoded = try JSONEncoder().encode(meta)
-                try encoded.write(to: metaURL, options: .atomic)
+                persistObjectMetaLocally(casID: casID, meta: meta, mirrorToL3: true)
             }
 
             casPuts += 1
+            evictIfOverCapacity()
 
             // Replicate over WAN using inline bytes (never local file paths!) when in readWrite mode
             if cacheMode == .readWrite, let remoteClient, let payload = inlineDataForRemote {
@@ -409,8 +456,12 @@ public actor TieredCASStore {
     public func getObject(casID: CASDataID, writeToDisk: Bool, allowZeroCopyFilePath: Bool) async -> CASGetResponse {
         if let meta = loadObjectMeta(casID: casID) {
             let blobURL = shardedURL(base: blobsDir, hex: meta.blobSHA256Hex, ext: "blob")
+            if !FileManager.default.fileExists(atPath: blobURL.path) {
+                _ = promoteBlobFromL3IfAvailable(blobHex: meta.blobSHA256Hex)
+            }
             if FileManager.default.fileExists(atPath: blobURL.path) {
                 do {
+                    blobLastAccess[meta.blobSHA256Hex] = Date()
                     let bytesMsg = try materializeBlobResponse(blobURL: blobURL, size: meta.blobSize, writeToDisk: writeToDisk && allowZeroCopyFilePath)
                     let obj = CASObject(
                         blob: bytesMsg,
@@ -425,7 +476,7 @@ public actor TieredCASStore {
             }
         }
 
-        // Pull from cross-network Remote Hub on L1 miss
+        // Pull from cross-network Remote Hub on L1/L3 miss
         if cacheMode != .localOnly, let remoteClient {
             let req = CASGetRequest(casID: casID, writeToDisk: false).encodeProto()
             if let respBytes = try? await remoteClient.unaryCall(path: HyperGRPCPath.casGet, requestProtobuf: req),
@@ -439,17 +490,13 @@ public actor TieredCASStore {
                         blobSize: blobSize,
                         references: remoteObj.references.map(\.id)
                     )
-                    objectIndex[casID.id] = meta
-                    let metaURL = shardedURL(base: objectsDir, hex: casID.hexString, ext: "json")
-                    try? FileManager.default.createDirectory(at: metaURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    if let encoded = try? JSONEncoder().encode(meta) {
-                        try? encoded.write(to: metaURL, options: .atomic)
-                    }
+                    persistObjectMetaLocally(casID: casID, meta: meta, mirrorToL3: true)
                     let blobURL = shardedURL(base: blobsDir, hex: blobHex, ext: "blob")
                     if let localBytes = try? materializeBlobResponse(blobURL: blobURL, size: blobSize, writeToDisk: writeToDisk && allowZeroCopyFilePath) {
                         casHits += 1
                         remoteHits += 1
                         bytesServedFromCache += Int64(blobSize)
+                        evictIfOverCapacity()
                         return CASGetResponse(
                             outcome: .success,
                             contents: .data(CASObject(blob: localBytes, references: remoteObj.references))
@@ -471,6 +518,7 @@ public actor TieredCASStore {
             }
             let casID = CASDataID(id: idBytes)
             casPuts += 1
+            evictIfOverCapacity()
 
             if cacheMode == .readWrite, let remoteClient, let payload = inlineDataForRemote {
                 let remoteBlob = CASBlob(blob: CASBytes(contents: .data(payload)))
@@ -489,8 +537,12 @@ public actor TieredCASStore {
     public func loadBlob(casID: CASDataID, writeToDisk: Bool, allowZeroCopyFilePath: Bool) async -> CASLoadResponse {
         let blobHex = casID.hexString
         let blobURL = shardedURL(base: blobsDir, hex: blobHex, ext: "blob")
+        if !FileManager.default.fileExists(atPath: blobURL.path) {
+            _ = promoteBlobFromL3IfAvailable(blobHex: blobHex)
+        }
         if FileManager.default.fileExists(atPath: blobURL.path) {
             do {
+                blobLastAccess[blobHex] = Date()
                 let size = knownBlobSizes[blobHex] ?? ((try? FileManager.default.attributesOfItem(atPath: blobURL.path)[.size] as? Int) ?? 0)
                 let bytesMsg = try materializeBlobResponse(blobURL: blobURL, size: size, writeToDisk: writeToDisk && allowZeroCopyFilePath)
                 casHits += 1
@@ -513,6 +565,7 @@ public actor TieredCASStore {
                     casHits += 1
                     remoteHits += 1
                     bytesServedFromCache += Int64(size)
+                    evictIfOverCapacity()
                     return CASLoadResponse(outcome: .success, contents: .data(CASBlob(blob: localBytes)))
                 }
             }
@@ -538,6 +591,8 @@ public actor TieredCASStore {
                 knownBlobSizes[hex] = raw.count
                 bytesStoredUnique += Int64(raw.count)
             }
+            blobLastAccess[hex] = Date()
+            mirrorBlobToL3IfNeeded(blobHex: hex, l1BlobURL: dstURL)
             return (hex, raw.count, needRemotePayload ? raw : nil)
 
         case .filePath(let srcPath):
@@ -559,6 +614,8 @@ public actor TieredCASStore {
                 knownBlobSizes[hex] = raw.count
                 bytesStoredUnique += Int64(raw.count)
             }
+            blobLastAccess[hex] = Date()
+            mirrorBlobToL3IfNeeded(blobHex: hex, l1BlobURL: dstURL)
             return (hex, raw.count, needRemotePayload ? Data(raw) : nil)
 
         case .none:
@@ -571,6 +628,8 @@ public actor TieredCASStore {
                 try empty.write(to: dstURL, options: .atomic)
                 knownBlobSizes[hex] = 0
             }
+            blobLastAccess[hex] = Date()
+            mirrorBlobToL3IfNeeded(blobHex: hex, l1BlobURL: dstURL)
             return (hex, 0, needRemotePayload ? empty : nil)
         }
     }
@@ -589,6 +648,54 @@ public actor TieredCASStore {
         return CASBytes(contents: .data(data))
     }
 
+    private func persistObjectMetaLocally(casID: CASDataID, meta: ObjectMeta, mirrorToL3: Bool) {
+        objectIndex[casID.id] = meta
+        guard let encoded = try? JSONEncoder().encode(meta) else { return }
+        let metaURL = shardedURL(base: objectsDir, hex: casID.hexString, ext: "json")
+        try? FileManager.default.createDirectory(at: metaURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? encoded.write(to: metaURL, options: .atomic)
+
+        if mirrorToL3, let l3 = l3ArchiveDirectory {
+            let l3MetaURL = shardedURL(base: l3.appendingPathComponent("objects", isDirectory: true), hex: casID.hexString, ext: "json")
+            if !FileManager.default.fileExists(atPath: l3MetaURL.path) {
+                try? FileManager.default.createDirectory(at: l3MetaURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? encoded.write(to: l3MetaURL, options: .atomic)
+            }
+        }
+    }
+
+    private func mirrorBlobToL3IfNeeded(blobHex: String, l1BlobURL: URL) {
+        guard let l3 = l3ArchiveDirectory else { return }
+        let l3BlobURL = shardedURL(base: l3.appendingPathComponent("blobs", isDirectory: true), hex: blobHex, ext: "blob")
+        guard !FileManager.default.fileExists(atPath: l3BlobURL.path) else { return }
+        try? FileManager.default.createDirectory(at: l3BlobURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if Darwin.clonefile(l1BlobURL.path, l3BlobURL.path, 0) == 0 {
+            zeroCopyCloneHits += 1
+        } else {
+            try? FileManager.default.copyItem(at: l1BlobURL, to: l3BlobURL)
+        }
+    }
+
+    private func promoteBlobFromL3IfAvailable(blobHex: String) -> Bool {
+        guard let l3 = l3ArchiveDirectory else { return false }
+        let l3BlobURL = shardedURL(base: l3.appendingPathComponent("blobs", isDirectory: true), hex: blobHex, ext: "blob")
+        guard FileManager.default.fileExists(atPath: l3BlobURL.path) else { return false }
+        let l1BlobURL = shardedURL(base: blobsDir, hex: blobHex, ext: "blob")
+        try? FileManager.default.createDirectory(at: l1BlobURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: l1BlobURL.path) {
+            if Darwin.clonefile(l3BlobURL.path, l1BlobURL.path, 0) == 0 {
+                zeroCopyCloneHits += 1
+            } else if (try? FileManager.default.copyItem(at: l3BlobURL, to: l1BlobURL)) == nil {
+                return false
+            }
+            let sz = (try? FileManager.default.attributesOfItem(atPath: l1BlobURL.path)[.size] as? Int) ?? 0
+            knownBlobSizes[blobHex] = sz
+            blobLastAccess[blobHex] = Date()
+            bytesStoredUnique += Int64(sz)
+        }
+        return true
+    }
+
     private func loadObjectMeta(casID: CASDataID) -> ObjectMeta? {
         if let hit = objectIndex[casID.id] {
             return hit
@@ -599,7 +706,80 @@ public actor TieredCASStore {
             objectIndex[casID.id] = decoded
             return decoded
         }
+        if let l3 = l3ArchiveDirectory {
+            let l3MetaURL = shardedURL(base: l3.appendingPathComponent("objects", isDirectory: true), hex: casID.hexString, ext: "json")
+            if let raw = try? Data(contentsOf: l3MetaURL),
+               let decoded = try? JSONDecoder().decode(ObjectMeta.self, from: raw) {
+                persistObjectMetaLocally(casID: casID, meta: decoded, mirrorToL3: false)
+                return decoded
+            }
+        }
         return nil
+    }
+
+    // MARK: - Automatic & On-Demand LRU Garbage Collection
+
+    private func evictIfOverCapacity() {
+        guard let maxBytes = maxStorageBytes, maxBytes > 0, bytesStoredUnique > maxBytes else {
+            return
+        }
+        // Evict down to 90% low-watermark to avoid per-object eviction thrashing
+        let lowWatermark = Int64(Double(maxBytes) * 0.90)
+        _ = runGarbageCollection(targetMaxBytes: lowWatermark)
+    }
+
+    @discardableResult
+    public func runGarbageCollection(targetMaxBytes: Int64) -> GCResponse {
+        let clampedTarget = max(0, targetMaxBytes)
+        guard bytesStoredUnique > clampedTarget else {
+            return GCResponse(evictedBlobs: 0, bytesFreed: 0, remainingBytes: bytesStoredUnique)
+        }
+
+        let sortedBlobs = knownBlobSizes.keys.sorted { a, b in
+            let ta = blobLastAccess[a] ?? .distantPast
+            let tb = blobLastAccess[b] ?? .distantPast
+            return ta < tb
+        }
+
+        let fm = FileManager.default
+        var evictedCount = 0
+        var freedBytes: Int64 = 0
+        var evictedHexSet: Set<String> = []
+
+        for hex in sortedBlobs {
+            if bytesStoredUnique <= clampedTarget {
+                break
+            }
+            let sz = Int64(knownBlobSizes[hex] ?? 0)
+            let blobURL = shardedURL(base: blobsDir, hex: hex, ext: "blob")
+            try? fm.removeItem(at: blobURL)
+            knownBlobSizes.removeValue(forKey: hex)
+            blobLastAccess.removeValue(forKey: hex)
+            bytesStoredUnique = max(0, bytesStoredUnique - sz)
+            evictedCount += 1
+            freedBytes += sz
+            evictedHexSet.insert(hex)
+        }
+
+        if !evictedHexSet.isEmpty {
+            let deadObjectIDs = objectIndex.compactMap { key, meta -> Data? in
+                evictedHexSet.contains(meta.blobSHA256Hex) ? key : nil
+            }
+            for objID in deadObjectIDs {
+                objectIndex.removeValue(forKey: objID)
+                let metaURL = shardedURL(base: objectsDir, hex: objID.hexEncoded, ext: "json")
+                try? fm.removeItem(at: metaURL)
+            }
+        }
+
+        evictedBlobsTotal += evictedCount
+        evictedBytesTotal += freedBytes
+
+        return GCResponse(
+            evictedBlobs: evictedCount,
+            bytesFreed: freedBytes,
+            remainingBytes: bytesStoredUnique
+        )
     }
 
     private func shardedURL(base: URL, hex: String, ext: String) -> URL {
@@ -615,7 +795,8 @@ public actor TieredCASStore {
         totalPhysicalCores: Int,
         availableMemoryMB: Int,
         thermalState: String,
-        clusterMemberCount: Int
+        clusterMemberCount: Int,
+        authEnabled: Bool = false
     ) -> DaemonTelemetrySnapshot {
         DaemonTelemetrySnapshot(
             kvHits: kvHits,
@@ -637,7 +818,12 @@ public actor TieredCASStore {
             thermalState: thermalState,
             cacheMode: cacheMode,
             remoteHubEndpoint: remoteClient?.endpoint.description,
-            clusterMemberCount: clusterMemberCount
+            clusterMemberCount: clusterMemberCount,
+            maxStorageBytes: maxStorageBytes,
+            evictedBlobsTotal: evictedBlobsTotal,
+            evictedBytesTotal: evictedBytesTotal,
+            authEnabled: authEnabled,
+            l3ArchivePath: l3ArchiveDirectory?.path
         )
     }
 }

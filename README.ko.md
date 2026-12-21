@@ -68,7 +68,7 @@ Xcode 내장 **LLVM Content-Addressable Storage (`libToolchainCASPlugin.dylib`)*
 
 ## 설치 방법
 
-HyperSwiftBuild는 외부 동적 프레임워크 의존성이 없는 **2개의 독립 실행형 바이너리(`hyperbuild`, `hyperbuild-actool`)** 로 배포됩니다.
+HyperSwiftBuild는 외부 동적 프레임워크 의존성이 없는 **3개의 독립 실행형 바이너리(`hyperbuild`, `hyperbuild-actool`, `hyperbuild-ibtool`)** 로 배포됩니다.
 
 ### Homebrew 설치 (권장)
 
@@ -100,17 +100,28 @@ hyperbuild build -- \
 ### 2. 중앙 원격 캐시 허브 + 원격 Runner + 로컬 개발자 하이브리드 구성
 
 ```bash
-# [중앙 허브 서버] TCP 9876(gRPC CAS) 및 9877(분산 액터 클러스터) 바인딩
-hyperbuild daemon --storage /var/lib/hyperbuild/cas-store --tcp-bind 0.0.0.0:9876 --cluster-bind 0.0.0.0:9877
+# [중앙 허브 서버] TCP 9876(gRPC CAS) 및 9877(분산 액터 클러스터), L1 용량 상한(LRU GC), L3 영구 아카이브, Read/Write 분리 토큰 적용
+hyperbuild daemon \
+  --storage /var/lib/hyperbuild/cas-store \
+  --l3-dir /mnt/shared-nas/hyperbuild-l3 \
+  --max-size-gb 120 \
+  --read-token "$HYPERBUILD_READ_TOKEN" \
+  --write-token "$HYPERBUILD_WRITE_TOKEN" \
+  --tcp-bind 0.0.0.0:9876 \
+  --cluster-bind 0.0.0.0:9877
 
-# [원격 CI Runner] read-write 모드로 캐시 소비 및 신규 산출물 업로드
+# [원격 CI Runner] write-token 인증을 통해 read-write 모드로 캐시 소비 및 신규 산출물 업로드
 rm -rf /private/tmp/hb-dd/MyApp
-hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-write -- \
+hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-write --token "$HYPERBUILD_WRITE_TOKEN" -- \
   -workspace MyApp.xcworkspace -scheme MyApp -derivedDataPath /private/tmp/hb-dd/MyApp build
 
-# [로컬 개발자 Mac] read-only 모드로 중앙 캐시 오염 위험 없이 고속 다운로드만 수행
-hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-only -- \
+# [로컬 개발자 Mac] read-token 인증을 통해 중앙 캐시 오염(Cache Poisoning) 위험이 원천 차단된 read-only 다운로드 수행
+hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-only --token "$HYPERBUILD_READ_TOKEN" -- \
   -workspace MyApp.xcworkspace -scheme MyApp build
+
+# [운영 및 분석 도구] 온디맨드 LRU 가비지 컬렉션 및 Rattle 스타일 Swift API 시그니처 해시 스캔
+hyperbuild gc --max-size-gb 40
+hyperbuild signature-hash Sources/MyCoreModule
 ```
 
 ---
@@ -118,10 +129,10 @@ hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-only -- \
 ## 아키텍처
 
 * **`HyperCASProtocol`**: Xcode `CASDBService` 및 `KeyValueDB` gRPC 와이어 프로토콜 코덱
-* **`HyperStorageEngine`**: 하드웨어 가속 SHA-256 CAS + APFS `clonefile(2)` 제로카피 스테이징 + `NIOHTTP2` WAN 클라이언트
-* **`HyperDistributedMesh`**: `swift-distributed-actors` 기반 Singleflight `ActionCoordinator` (동시 중복 컴파일 제거)
-* **`HyperHostGovernor`**: Apple Silicon P/E 코어, 가용 메모리(`host_statistics64`), 발열(`thermalState`) 기반 멀티테넌트 `-jobs` 동적 거버너 및 `APFSWorkspaceCloner`
-* **`HyperActoolShim`**: `ASSETCATALOG_EXEC` 연동 에셋 카탈로그(`Assets.car`) 분산 CAS 캐시 심
+* **`HyperStorageEngine`**: 하드웨어 가속 SHA-256 CAS + APFS `clonefile(2)` 제로카피 스테이징 + LRU 자동 디스크 회수(`--max-size-gb`) + L3 영구 아카이브 티어(`--l3-dir`) + Bearer 인증 `NIOHTTP2` WAN 클라이언트
+* **`HyperDistributedMesh`**: `swift-distributed-actors` 기반 Singleflight `ActionCoordinator` (동시 중복 컴파일 제거) 및 `RemoteCompileWorker` 원격 컴파일 분산 액터
+* **`HyperHostGovernor`**: Apple Silicon P/E 코어, 가용 메모리(`host_statistics64`), 발열(`thermalState`) 기반 멀티테넌트 `-jobs` 동적 거버너, `APFSWorkspaceCloner`, Rattle 스타일 `SignatureCutoffScanner`
+* **`HyperActoolShim` & `HyperIbtoolShim`**: `ASSETCATALOG_EXEC`(`Assets.car`) 및 `IBC_EXEC`(`.storyboardc`, `.nib`) 리소스 컴파일 분산 CAS 캐시 심
 
 ---
 

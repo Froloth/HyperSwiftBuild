@@ -111,17 +111,163 @@ public distributed actor ActionCoordinator {
     }
 }
 
+public struct RemoteCompileSpec: Codable, Sendable, Equatable {
+    public var actionKey: Data
+    public var moduleName: String
+    public var targetTriple: String
+    public var sdkVersion: String
+    public var compilerArguments: [String]
+    public var inputCASObjects: [String: CASDataID]
+    public var apiSignatureHash: String?
+
+    public init(
+        actionKey: Data,
+        moduleName: String,
+        targetTriple: String,
+        sdkVersion: String = "default",
+        compilerArguments: [String] = [],
+        inputCASObjects: [String: CASDataID] = [:],
+        apiSignatureHash: String? = nil
+    ) {
+        self.actionKey = actionKey
+        self.moduleName = moduleName
+        self.targetTriple = targetTriple
+        self.sdkVersion = sdkVersion
+        self.compilerArguments = compilerArguments
+        self.inputCASObjects = inputCASObjects
+        self.apiSignatureHash = apiSignatureHash
+    }
+}
+
+public struct RemoteCompileResult: Codable, Sendable, Equatable {
+    public var actionKey: Data
+    public var exitCode: Int32
+    public var outputKV: KVValue?
+    public var diagnosticsText: String
+    public var workerNodeID: String
+    public var durationMilliseconds: Int
+
+    public init(
+        actionKey: Data,
+        exitCode: Int32,
+        outputKV: KVValue?,
+        diagnosticsText: String = "",
+        workerNodeID: String,
+        durationMilliseconds: Int
+    ) {
+        self.actionKey = actionKey
+        self.exitCode = exitCode
+        self.outputKV = outputKV
+        self.diagnosticsText = diagnosticsText
+        self.workerNodeID = workerNodeID
+        self.durationMilliseconds = durationMilliseconds
+    }
+}
+
+public struct WorkerCapabilities: Codable, Sendable, Equatable {
+    public var workerNodeID: String
+    public var maxConcurrentJobs: Int
+    public var inFlightJobs: Int
+    public var completedJobs: Int
+    public var supportedTriples: [String]
+
+    public init(
+        workerNodeID: String,
+        maxConcurrentJobs: Int,
+        inFlightJobs: Int,
+        completedJobs: Int,
+        supportedTriples: [String]
+    ) {
+        self.workerNodeID = workerNodeID
+        self.maxConcurrentJobs = maxConcurrentJobs
+        self.inFlightJobs = inFlightJobs
+        self.completedJobs = completedJobs
+        self.supportedTriples = supportedTriples
+    }
+}
+
+/// Distributed Remote Compilation Worker powered by `swift-distributed-actors`.
+/// Enables idle Mac Runner nodes in an internal cluster mesh to execute Swift/Clang explicit-module compilation tasks
+/// backed by content-addressed `CASDataID` inputs and publish outputs back to the `ActionCoordinator`.
+public distributed actor RemoteCompileWorker {
+    public typealias ActorSystem = ClusterSystem
+    public typealias CompileExecutor = @Sendable (RemoteCompileSpec) async throws -> (exitCode: Int32, outputKV: KVValue?, diagnostics: String)
+
+    private let workerNodeID: String
+    private let maxConcurrentJobs: Int
+    private let supportedTriples: [String]
+    private let executor: CompileExecutor?
+    private var inFlightJobs: Int = 0
+    private var completedJobs: Int = 0
+
+    public init(
+        actorSystem: ClusterSystem,
+        workerNodeID: String = ProcessInfo.processInfo.hostName,
+        maxConcurrentJobs: Int = max(2, ProcessInfo.processInfo.activeProcessorCount),
+        supportedTriples: [String] = ["arm64-apple-ios-simulator", "arm64-apple-ios", "arm64-apple-macosx"],
+        executor: CompileExecutor? = nil
+    ) {
+        self.actorSystem = actorSystem
+        self.workerNodeID = workerNodeID
+        self.maxConcurrentJobs = maxConcurrentJobs
+        self.supportedTriples = supportedTriples
+        self.executor = executor
+    }
+
+    public distributed func capabilities() -> WorkerCapabilities {
+        WorkerCapabilities(
+            workerNodeID: workerNodeID,
+            maxConcurrentJobs: maxConcurrentJobs,
+            inFlightJobs: inFlightJobs,
+            completedJobs: completedJobs,
+            supportedTriples: supportedTriples
+        )
+    }
+
+    public distributed func executeCompile(_ spec: RemoteCompileSpec) async throws -> RemoteCompileResult {
+        let start = ContinuousClock.now
+        inFlightJobs += 1
+        defer {
+            inFlightJobs = max(0, inFlightJobs - 1)
+            completedJobs += 1
+        }
+
+        let (exitCode, kv, diag): (Int32, KVValue?, String)
+        if let executor {
+            (exitCode, kv, diag) = try await executor(spec)
+        } else {
+            // Default CAS metadata synthesis when running without custom sandboxed toolchain runner
+            let entryData = Data("module:\(spec.moduleName):triple:\(spec.targetTriple)".utf8)
+            (exitCode, kv, diag) = (0, KVValue(entries: ["remote_worker_meta": entryData]), "")
+        }
+
+        let elapsed = ContinuousClock.now - start
+        let ms = Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
+
+        return RemoteCompileResult(
+            actionKey: spec.actionKey,
+            exitCode: exitCode,
+            outputKV: kv,
+            diagnosticsText: diag,
+            workerNodeID: workerNodeID,
+            durationMilliseconds: max(0, ms)
+        )
+    }
+}
+
 /// Manages a `ClusterSystem` node for either standalone developer operation or cross-network TCP Runner clustering.
 public actor HyperClusterMesh {
     public let system: ClusterSystem
     public let localCoordinator: ActionCoordinator
+    public let localWorker: RemoteCompileWorker
     private var joinedSeeds: Set<Cluster.Endpoint> = []
 
     public init(
         systemName: String = "HyperSwiftBuildMesh",
         bindHost: String? = nil,
         bindPort: Int? = nil,
-        seedEndpoints: [(host: String, port: Int)] = []
+        seedEndpoints: [(host: String, port: Int)] = [],
+        compileExecutor: RemoteCompileWorker.CompileExecutor? = nil
     ) async {
         let clusterSystem: ClusterSystem
         if let bindHost, let bindPort {
@@ -135,6 +281,7 @@ public actor HyperClusterMesh {
 
         self.system = clusterSystem
         self.localCoordinator = ActionCoordinator(actorSystem: clusterSystem)
+        self.localWorker = RemoteCompileWorker(actorSystem: clusterSystem, executor: compileExecutor)
 
         for seed in seedEndpoints {
             let ep = Cluster.Endpoint(systemName: systemName, host: seed.host, port: seed.port)

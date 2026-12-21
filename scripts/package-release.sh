@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-0.1.0}"
+VERSION="${1:-0.2.0}"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 STAGE_DIR="$DIST_DIR/hyperbuild-${VERSION}-macos-arm64"
@@ -17,9 +17,10 @@ mkdir -p "$STAGE_DIR/bin" "$STAGE_DIR/deploy"
 
 cp "$BIN_DIR/hyperbuild" "$STAGE_DIR/bin/hyperbuild"
 cp "$BIN_DIR/hyperbuild-actool" "$STAGE_DIR/bin/hyperbuild-actool"
+cp "$BIN_DIR/hyperbuild-ibtool" "$STAGE_DIR/bin/hyperbuild-ibtool"
 
-strip -x "$STAGE_DIR/bin/hyperbuild" "$STAGE_DIR/bin/hyperbuild-actool"
-codesign --force --sign - "$STAGE_DIR/bin/hyperbuild" "$STAGE_DIR/bin/hyperbuild-actool"
+strip -x "$STAGE_DIR/bin/hyperbuild" "$STAGE_DIR/bin/hyperbuild-actool" "$STAGE_DIR/bin/hyperbuild-ibtool"
+codesign --force --sign - "$STAGE_DIR/bin/hyperbuild" "$STAGE_DIR/bin/hyperbuild-actool" "$STAGE_DIR/bin/hyperbuild-ibtool"
 
 cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/README.md" "$STAGE_DIR/"
 cp "$ROOT_DIR/deploy/"*.plist "$STAGE_DIR/deploy/"

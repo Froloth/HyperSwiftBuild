@@ -6,7 +6,7 @@ import HyperHostGovernor
 import HyperStorageEngine
 
 public enum HyperBuildVersion {
-    public static let current = "0.1.0"
+    public static let current = "0.2.0"
 }
 
 @main
@@ -49,6 +49,10 @@ struct HyperBuildCLI {
                 }
             case "clone-workspace":
                 try runCloneWorkspaceCommand(Array(args.dropFirst()))
+            case "gc":
+                try await runGCCommand(Array(args.dropFirst()))
+            case "signature-hash":
+                try runSignatureHashCommand(Array(args.dropFirst()))
             case "xcode-config":
                 runXcodeConfigCommand(Array(args.dropFirst()))
             case "version", "--version", "-v":
@@ -79,6 +83,11 @@ struct HyperBuildCLI {
         var clusterHost: String?
         var clusterPort: Int?
         var clusterSeeds: [(host: String, port: Int)] = []
+        var readToken = ProcessInfo.processInfo.environment["HYPERBUILD_READ_TOKEN"]
+        var writeToken = ProcessInfo.processInfo.environment["HYPERBUILD_WRITE_TOKEN"]
+        var remoteToken = ProcessInfo.processInfo.environment["HYPERBUILD_TOKEN"]
+        var maxStorageBytes: Int64?
+        var l3ArchiveDir: URL?
 
         var i = 0
         while i < args.count {
@@ -113,6 +122,22 @@ struct HyperBuildCLI {
                 if i < args.count, let (h, p) = parseHostPort(args[i]) {
                     clusterSeeds.append((h, p))
                 }
+            case "--read-token":
+                i += 1; if i < args.count { readToken = args[i] }
+            case "--write-token":
+                i += 1; if i < args.count { writeToken = args[i] }
+            case "--token":
+                i += 1; if i < args.count { remoteToken = args[i] }
+            case "--max-size-gb":
+                i += 1
+                if i < args.count, let gb = Double(args[i]), gb > 0 {
+                    maxStorageBytes = Int64(gb * 1024.0 * 1024.0 * 1024.0)
+                }
+            case "--l3-dir":
+                i += 1
+                if i < args.count {
+                    l3ArchiveDir = URL(fileURLWithPath: args[i], isDirectory: true)
+                }
             default:
                 break
             }
@@ -129,7 +154,12 @@ struct HyperBuildCLI {
             remoteHubPort: remoteHubPort,
             clusterBindHost: clusterHost,
             clusterBindPort: clusterPort,
-            clusterSeeds: clusterSeeds
+            clusterSeeds: clusterSeeds,
+            readToken: readToken,
+            writeToken: writeToken,
+            remoteBearerToken: remoteToken,
+            maxStorageBytes: maxStorageBytes,
+            l3ArchiveDirectory: l3ArchiveDir
         )
 
         let server = try await HyperCASServer(config: config)
@@ -154,6 +184,7 @@ struct HyperBuildCLI {
     private static func runStatusCommand(_ args: [String]) async throws {
         var socketPath = defaultSocketPath
         var tcpEndpoint: (String, Int)?
+        var bearerToken = ProcessInfo.processInfo.environment["HYPERBUILD_TOKEN"]
         var jsonOutput = false
 
         var i = 0
@@ -163,6 +194,8 @@ struct HyperBuildCLI {
                 i += 1; if i < args.count { socketPath = args[i] }
             case "--hub":
                 i += 1; if i < args.count { tcpEndpoint = parseHostPort(args[i]) }
+            case "--token":
+                i += 1; if i < args.count { bearerToken = args[i] }
             case "--json":
                 jsonOutput = true
             default:
@@ -177,7 +210,7 @@ struct HyperBuildCLI {
             .unixSocket(socketPath)
         }
 
-        let snap = try await fetchStats(endpoint: endpoint)
+        let snap = try await fetchStats(endpoint: endpoint, bearerToken: bearerToken)
         if jsonOutput {
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -201,7 +234,18 @@ struct HyperBuildCLI {
         print(String(format: "Action Cache (KV)     : %d hits / %d misses (%.1f%% hit rate), %d puts", snap.kvHits, snap.kvMisses, kvHitPct, snap.kvPuts))
         print(String(format: "Artifact Store (CAS)  : %d hits / %d misses (%.1f%% hit rate), %d puts", snap.casHits, snap.casMisses, casHitPct, snap.casPuts))
         print("Bytes Served (Cache)  : \(formatBytes(snap.bytesServedFromCache))")
-        print("Unique CAS Storage    : \(formatBytes(snap.bytesStoredUnique)) (Dedup saved: \(formatBytes(snap.bytesDeduplicatedSaved)))")
+        if let maxBytes = snap.maxStorageBytes {
+            print("Unique CAS Storage    : \(formatBytes(snap.bytesStoredUnique)) / \(formatBytes(maxBytes)) quota (Dedup saved: \(formatBytes(snap.bytesDeduplicatedSaved)))")
+        } else {
+            print("Unique CAS Storage    : \(formatBytes(snap.bytesStoredUnique)) (Dedup saved: \(formatBytes(snap.bytesDeduplicatedSaved)))")
+        }
+        if snap.evictedBlobsTotal > 0 {
+            print("LRU Evictions         : \(snap.evictedBlobsTotal) blobs freed (\(formatBytes(snap.evictedBytesTotal)))")
+        }
+        if let l3 = snap.l3ArchivePath {
+            print("L3 Persistent Archive : \(l3)")
+        }
+        print("Remote Token RBAC     : \(snap.authEnabled ? "enabled" : "disabled")")
         print("APFS Zero-Copy Clones : \(snap.zeroCopyCloneHits)")
         print("Host Governor         : \(snap.activeConcurrentBuilds) active builds | \(snap.totalPhysicalCores) physical cores | \(snap.availableMemoryMB) MB avail | thermal: \(snap.thermalState)")
     }
@@ -224,11 +268,15 @@ struct HyperBuildCLI {
     private static func runBuildCommand(_ args: [String]) async throws -> Int32 {
         var socketPath = defaultSocketPath
         var remoteHubArg: String?
+        var remoteToken = ProcessInfo.processInfo.environment["HYPERBUILD_TOKEN"]
+        var maxStorageGBArg: String?
+        var l3DirArg: String?
         var cacheMode: CacheSyncMode = .localOnly
         var useSharedScanner = true
         var forceExplicitClang = false
         var disableIndexStore = true
         var enableActoolCache = true
+        var enableIbtoolCache = true
         var xcodeArgs: [String] = []
 
         var idx = 0
@@ -251,6 +299,12 @@ struct HyperBuildCLI {
                     remoteHubArg = args[idx]
                     if cacheMode == .localOnly { cacheMode = .readWrite }
                 }
+            case "--token":
+                idx += 1; if idx < args.count { remoteToken = args[idx] }
+            case "--max-size-gb":
+                idx += 1; if idx < args.count { maxStorageGBArg = args[idx] }
+            case "--l3-dir":
+                idx += 1; if idx < args.count { l3DirArg = args[idx] }
             case "--mode":
                 idx += 1
                 if idx < args.count, let m = CacheSyncMode(rawValue: args[idx]) {
@@ -266,6 +320,8 @@ struct HyperBuildCLI {
                 disableIndexStore = false
             case "--no-actool-cache":
                 enableActoolCache = false
+            case "--no-ibtool-cache":
+                enableIbtoolCache = false
             default:
                 xcodeArgs.append(arg)
             }
@@ -275,6 +331,9 @@ struct HyperBuildCLI {
         try await ensureDaemonRunning(
             socketPath: socketPath,
             remoteHubArg: remoteHubArg,
+            remoteToken: remoteToken,
+            maxStorageGBArg: maxStorageGBArg,
+            l3DirArg: l3DirArg,
             cacheMode: cacheMode
         )
 
@@ -340,8 +399,11 @@ struct HyperBuildCLI {
         if disableIndexStore {
             injectedSettings.append("COMPILER_INDEX_STORE_ENABLE=NO")
         }
-        if enableActoolCache, let actoolWrapper = prepareActoolWrapperScript(socketPath: socketPath) {
+        if enableActoolCache, let actoolWrapper = prepareToolWrapperScript(socketPath: socketPath, shimBinaryName: "hyperbuild-actool", wrapperBasename: "actool") {
             injectedSettings.append("ASSETCATALOG_EXEC=\(actoolWrapper)")
+        }
+        if enableIbtoolCache, let ibtoolWrapper = prepareToolWrapperScript(socketPath: socketPath, shimBinaryName: "hyperbuild-ibtool", wrapperBasename: "ibtool") {
+            injectedSettings.append("IBC_EXEC=\(ibtoolWrapper)")
         }
 
         // Canonicalize OBJROOT, SYMROOT, DERIVED_DATA_DIR, and workspace root for BOTH Swift and Clang
@@ -476,11 +538,100 @@ struct HyperBuildCLI {
         print(String(format: "[hyperbuild] APFS zero-copy CoW clone created at %@ in %.2f ms", dst.path, ms))
     }
 
+    // MARK: - `hyperbuild gc` & `hyperbuild signature-hash`
+
+    private static func runGCCommand(_ args: [String]) async throws {
+        var socketPath = defaultSocketPath
+        var tcpEndpoint: (String, Int)?
+        var bearerToken = ProcessInfo.processInfo.environment["HYPERBUILD_TOKEN"]
+        var targetMaxBytes: Int64?
+
+        var i = 0
+        while i < args.count {
+            switch args[i] {
+            case "--socket":
+                i += 1; if i < args.count { socketPath = args[i] }
+            case "--hub":
+                i += 1; if i < args.count { tcpEndpoint = parseHostPort(args[i]) }
+            case "--token":
+                i += 1; if i < args.count { bearerToken = args[i] }
+            case "--max-size-gb":
+                i += 1
+                if i < args.count, let gb = Double(args[i]), gb >= 0 {
+                    targetMaxBytes = Int64(gb * 1024.0 * 1024.0 * 1024.0)
+                }
+            default:
+                break
+            }
+            i += 1
+        }
+
+        let endpoint: HyperGRPCClient.Endpoint = if let (h, p) = tcpEndpoint {
+            .tcp(host: h, port: p)
+        } else {
+            .unixSocket(socketPath)
+        }
+
+        let client = HyperGRPCClient(endpoint: endpoint, bearerToken: bearerToken)
+        let reqData: Data
+        if let targetMaxBytes {
+            reqData = try JSONEncoder().encode(GCRequest(targetMaxBytes: targetMaxBytes))
+        } else {
+            reqData = Data()
+        }
+        let respRaw = try await client.unaryCall(path: HyperGRPCPath.controlRunGC, requestProtobuf: reqData, timeoutSeconds: 30)
+        let resp = try JSONDecoder().decode(GCResponse.self, from: respRaw)
+        await client.shutdown()
+
+        print(String(
+            format: "[hyperbuild] LRU GC complete: evicted %d blobs (%@ freed), remaining L1 storage: %@",
+            resp.evictedBlobs,
+            formatBytes(resp.bytesFreed),
+            formatBytes(resp.remainingBytes)
+        ))
+    }
+
+    private static func runSignatureHashCommand(_ args: [String]) throws {
+        var targetPath: String?
+        var jsonOutput = false
+        for arg in args {
+            if arg == "--json" {
+                jsonOutput = true
+            } else if targetPath == nil {
+                targetPath = arg
+            }
+        }
+        guard let targetPath else {
+            throw NSError(
+                domain: "HyperBuildCLI",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Usage: hyperbuild signature-hash <file-or-dir> [--json]"]
+            )
+        }
+        let summary = try SignatureCutoffScanner.scan(path: URL(fileURLWithPath: targetPath))
+        if jsonOutput {
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try enc.encode(summary)
+            print(String(decoding: data, as: UTF8.self))
+        } else {
+            print("=== HyperSwiftBuild Swift Signature Early-Cutoff Scan ===")
+            print("Target Path          : \(summary.targetPath)")
+            print("Swift Files Scanned  : \(summary.swiftFileCount)")
+            print("API Signature SHA256 : \(summary.apiSignatureHashHex)")
+            print("Full Source SHA256   : \(summary.fullSourceHashHex)")
+            print(String(format: "Scan Time            : %.2f ms", summary.scanDurationMilliseconds))
+        }
+    }
+
     // MARK: - Daemon Auto-Bootstrap & Helpers
 
     private static func ensureDaemonRunning(
         socketPath: String,
         remoteHubArg: String?,
+        remoteToken: String?,
+        maxStorageGBArg: String?,
+        l3DirArg: String?,
         cacheMode: CacheSyncMode
     ) async throws {
         if FileManager.default.fileExists(atPath: socketPath) {
@@ -502,6 +653,15 @@ struct HyperBuildCLI {
         var daemonArgs = ["daemon", "--socket", socketPath, "--mode", cacheMode.rawValue]
         if let remoteHubArg {
             daemonArgs.append(contentsOf: ["--remote-hub", remoteHubArg])
+        }
+        if let remoteToken, !remoteToken.isEmpty {
+            daemonArgs.append(contentsOf: ["--token", remoteToken])
+        }
+        if let maxStorageGBArg {
+            daemonArgs.append(contentsOf: ["--max-size-gb", maxStorageGBArg])
+        }
+        if let l3DirArg {
+            daemonArgs.append(contentsOf: ["--l3-dir", l3DirArg])
         }
 
         let proc = Process()
@@ -526,8 +686,8 @@ struct HyperBuildCLI {
         )
     }
 
-    private static func fetchStats(endpoint: HyperGRPCClient.Endpoint) async throws -> DaemonTelemetrySnapshot {
-        let client = HyperGRPCClient(endpoint: endpoint)
+    private static func fetchStats(endpoint: HyperGRPCClient.Endpoint, bearerToken: String? = nil) async throws -> DaemonTelemetrySnapshot {
+        let client = HyperGRPCClient(endpoint: endpoint, bearerToken: bearerToken)
         defer {
             Task { await client.shutdown() }
         }
@@ -576,23 +736,27 @@ struct HyperBuildCLI {
         return FileManager.default.currentDirectoryPath
     }
 
-    private static func prepareActoolWrapperScript(socketPath: String) -> String? {
+    private static func prepareToolWrapperScript(
+        socketPath: String,
+        shimBinaryName: String,
+        wrapperBasename: String
+    ) -> String? {
         let selfURL = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
-        let actoolShimURL = selfURL.deletingLastPathComponent().appendingPathComponent("hyperbuild-actool")
-        guard FileManager.default.isExecutableFile(atPath: actoolShimURL.path) else {
+        let shimURL = selfURL.deletingLastPathComponent().appendingPathComponent(shimBinaryName)
+        guard FileManager.default.isExecutableFile(atPath: shimURL.path) else {
             return nil
         }
         // IMPORTANT: SWBBuildService keys the `--version` XML dictionary by `com.apple.<executable-basename>.version`,
-        // so the wrapper executable MUST be named `actool`!
+        // so the wrapper executable MUST keep the exact basename (`actool` or `ibtool`)!
         let wrapperBinDir = URL(fileURLWithPath: socketPath)
             .deletingLastPathComponent()
             .appendingPathComponent("tool-shims", isDirectory: true)
         try? FileManager.default.createDirectory(at: wrapperBinDir, withIntermediateDirectories: true)
-        let wrapperURL = wrapperBinDir.appendingPathComponent("actool")
+        let wrapperURL = wrapperBinDir.appendingPathComponent(wrapperBasename)
         let script = """
         #!/bin/sh
         export HYPERBUILD_CAS_SOCKET="\(socketPath)"
-        exec "\(actoolShimURL.path)" "$@"
+        exec "\(shimURL.path)" "$@"
         """
         do {
             try script.write(to: wrapperURL, atomically: true, encoding: .utf8)
@@ -657,7 +821,8 @@ struct HyperBuildCLI {
                 i += 1
             }
         }
-        let actoolWrapper = prepareActoolWrapperScript(socketPath: socketPath) ?? "actool"
+        let actoolWrapper = prepareToolWrapperScript(socketPath: socketPath, shimBinaryName: "hyperbuild-actool", wrapperBasename: "actool") ?? "actool"
+        let ibtoolWrapper = prepareToolWrapperScript(socketPath: socketPath, shimBinaryName: "hyperbuild-ibtool", wrapperBasename: "ibtool") ?? "ibtool"
         print("""
         // HyperSwiftBuild Xcode IDE Integration (.xcconfig)
         // Generated by hyperbuild \(HyperBuildVersion.current)
@@ -674,6 +839,7 @@ struct HyperBuildCLI {
         CLANG_ENABLE_PREFIX_MAPPING = YES
         CLANG_ENABLE_PROJECT_PREFIX_MAPPING = YES
         ASSETCATALOG_EXEC = \(actoolWrapper)
+        IBC_EXEC = \(ibtoolWrapper)
         """)
     }
 
@@ -683,8 +849,10 @@ struct HyperBuildCLI {
 
         USAGE:
           hyperbuild build [options] [--] <xcodebuild-arguments...>
-          hyperbuild daemon [--socket <path>] [--tcp-bind <host:port>] [--remote-hub <host:port>] [--mode local-only|read-only|read-write] [--cluster-bind <host:port>] [--cluster-seed <host:port>]
-          hyperbuild status [--socket <path> | --hub <host:port>] [--json]
+          hyperbuild daemon [--socket <path>] [--tcp-bind <host:port>] [--remote-hub <host:port>] [--mode local-only|read-only|read-write] [--read-token <tok>] [--write-token <tok>] [--token <tok>] [--max-size-gb <GB>] [--l3-dir <path>] [--cluster-bind <host:port>] [--cluster-seed <host:port>]
+          hyperbuild status [--socket <path> | --hub <host:port>] [--token <tok>] [--json]
+          hyperbuild gc [--socket <path> | --hub <host:port>] [--token <tok>] [--max-size-gb <GB>]
+          hyperbuild signature-hash <file-or-dir> [--json]
           hyperbuild xcode-config [--socket <path>]
           hyperbuild clone-workspace <source-dir> <dest-dir>
           hyperbuild stop

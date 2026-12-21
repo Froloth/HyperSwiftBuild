@@ -9,6 +9,7 @@ let package = Package(
     products: [
         .executable(name: "hyperbuild", targets: ["HyperBuildCLI"]),
         .executable(name: "hyperbuild-actool", targets: ["HyperActoolShim"]),
+        .executable(name: "hyperbuild-ibtool", targets: ["HyperIbtoolShim"]),
         .library(name: "HyperCASProtocol", targets: ["HyperCASProtocol"]),
         .library(name: "HyperStorageEngine", targets: ["HyperStorageEngine"]),
         .library(name: "HyperDistributedMesh", targets: ["HyperDistributedMesh"]),
@@ -71,6 +72,13 @@ let package = Package(
         ),
         .executableTarget(
             name: "HyperActoolShim",
+            dependencies: [
+                "HyperCASProtocol",
+                "HyperStorageEngine"
+            ]
+        ),
+        .executableTarget(
+            name: "HyperIbtoolShim",
             dependencies: [
                 "HyperCASProtocol",
                 "HyperStorageEngine"

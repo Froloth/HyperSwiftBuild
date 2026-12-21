@@ -13,6 +13,7 @@ public enum HyperGRPCPath {
     public static let controlStats = "/hyperbuild.control.v1.ControlService/GetStats"
     public static let controlAcquireSlot = "/hyperbuild.control.v1.ControlService/AcquireSlot"
     public static let controlReleaseSlot = "/hyperbuild.control.v1.ControlService/ReleaseSlot"
+    public static let controlRunGC = "/hyperbuild.control.v1.ControlService/RunGC"
 }
 
 // MARK: - compilation_cache_service.cas.v1
@@ -633,6 +634,11 @@ public struct DaemonTelemetrySnapshot: Sendable, Codable, Equatable {
     public var cacheMode: CacheSyncMode
     public var remoteHubEndpoint: String?
     public var clusterMemberCount: Int
+    public var maxStorageBytes: Int64?
+    public var evictedBlobsTotal: Int
+    public var evictedBytesTotal: Int64
+    public var authEnabled: Bool
+    public var l3ArchivePath: String?
 
     public init(
         kvHits: Int = 0,
@@ -654,7 +660,12 @@ public struct DaemonTelemetrySnapshot: Sendable, Codable, Equatable {
         thermalState: String = "nominal",
         cacheMode: CacheSyncMode = .localOnly,
         remoteHubEndpoint: String? = nil,
-        clusterMemberCount: Int = 1
+        clusterMemberCount: Int = 1,
+        maxStorageBytes: Int64? = nil,
+        evictedBlobsTotal: Int = 0,
+        evictedBytesTotal: Int64 = 0,
+        authEnabled: Bool = false,
+        l3ArchivePath: String? = nil
     ) {
         self.kvHits = kvHits
         self.kvMisses = kvMisses
@@ -676,6 +687,31 @@ public struct DaemonTelemetrySnapshot: Sendable, Codable, Equatable {
         self.cacheMode = cacheMode
         self.remoteHubEndpoint = remoteHubEndpoint
         self.clusterMemberCount = clusterMemberCount
+        self.maxStorageBytes = maxStorageBytes
+        self.evictedBlobsTotal = evictedBlobsTotal
+        self.evictedBytesTotal = evictedBytesTotal
+        self.authEnabled = authEnabled
+        self.l3ArchivePath = l3ArchivePath
+    }
+}
+
+public struct GCRequest: Sendable, Codable {
+    public var targetMaxBytes: Int64
+
+    public init(targetMaxBytes: Int64) {
+        self.targetMaxBytes = targetMaxBytes
+    }
+}
+
+public struct GCResponse: Sendable, Codable, Equatable {
+    public var evictedBlobs: Int
+    public var bytesFreed: Int64
+    public var remainingBytes: Int64
+
+    public init(evictedBlobs: Int, bytesFreed: Int64, remainingBytes: Int64) {
+        self.evictedBlobs = evictedBlobs
+        self.bytesFreed = bytesFreed
+        self.remainingBytes = remainingBytes
     }
 }
 

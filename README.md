@@ -14,7 +14,7 @@ A native Swift 6 distributed compilation & asset-catalog caching engine built di
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-1A1D24?style=flat-square&logo=apple)](#install)
 [![Xcode 26+](https://img.shields.io/badge/Xcode-26%2B%20%7C%2027-1A1D24?style=flat-square&logo=xcode)](#how-it-works)
 [![Swift 6](https://img.shields.io/badge/Swift-6.1%2B-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-2EE59D?style=flat-square)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-D9381E?style=flat-square)](LICENSE)
 
 **[Website](https://froloth.github.io/HyperSwiftBuild/)** · **[Benchmarks](#verified-clean-build-benchmarks)** · **[Install](#install)** · **[Remote Cache Hub](#cross-network-ci-runners--local-developers)** · **[Architecture](#architecture)** · **[Releases](https://github.com/Froloth/HyperSwiftBuild/releases)**
 
@@ -226,6 +226,6 @@ Xcode / xcodebuild
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
 
 Apple, Xcode, Swift, and macOS are trademarks of Apple Inc. HyperSwiftBuild is an independent open-source project by [Froloth](https://github.com/Froloth) and is not affiliated with Apple Inc.

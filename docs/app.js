@@ -9,25 +9,37 @@
 
   const WORKLOADS = {
     enterprise: {
+      scaleMax: 150.0,
+      ticks: ["0s", "30s", "60s", "90s", "120s", "143s"],
       baselineSec: 143.16,
       remoteSec: 56.82,
       localSec: 49.58,
       multi3WallSec: 88.38,
-      hitLabel: "5,148 / 5,148 (100.0%)"
+      hitLabel: "5,148 / 5,148 (100.0%)",
+      remoteNoteEn: "0 B local cache, 1.40 GB pulled over HTTP/2",
+      remoteNoteKo: "로컬 캐시 0 B 상태에서 1.40 GB 원격 수신"
     },
     multiplatform: {
+      scaleMax: 14.0,
+      ticks: ["0s", "3s", "6s", "9s", "12s", "12.8s"],
       baselineSec: 12.84,
       remoteSec: 4.13,
       localSec: 3.48,
       multi3WallSec: 6.45,
-      hitLabel: "310 / 310 (100.0%)"
+      hitLabel: "310 / 310 (100.0%)",
+      remoteNoteEn: "Separate checkout Directory B via TCP Hub",
+      remoteNoteKo: "서로 다른 체크아웃 경로 B에서 원격 Hub 복원"
     },
     swiftpm: {
+      scaleMax: 16.0,
+      ticks: ["0s", "3.2s", "6.4s", "9.6s", "12.8s", "14.7s"],
       baselineSec: 14.69,
       remoteSec: 8.40,
       localSec: 7.76,
       multi3WallSec: 20.23,
-      hitLabel: "342 / 342 (100.0%)"
+      hitLabel: "342 / 342 (100.0%)",
+      remoteNoteEn: "4 local SwiftPM packages + Obj-C bridge via Hub",
+      remoteNoteKo: "4개 로컬 SwiftPM 패키지 + Obj-C 브리지 원격 복원"
     }
   };
 
@@ -165,6 +177,7 @@ hyperbuild signature-hash Sources/CoreModule`
         ? "ko"
         : "en";
   let currentInstallKey = "brew";
+  let currentHeroWorkloadKey = "enterprise";
   let currentWorkloadKey = "enterprise";
   let currentArchIdx = 0;
   let currentDeployKey = "quickstart";
@@ -182,25 +195,82 @@ hyperbuild signature-hash Sources/CoreModule`
         el.textContent = val;
       }
     });
+    renderHeroTimeboard(false);
     renderArchInspector(currentArchIdx);
     updateCalculator();
   }
 
+  function renderHeroTimeboard(animate) {
+    const w = WORKLOADS[currentHeroWorkloadKey];
+    const effMulti = w.multi3WallSec / 3;
+    const savedSec = w.baselineSec - w.localSec;
+    const savedPct = ((savedSec / w.baselineSec) * 100).toFixed(1);
+    const speedup = (w.baselineSec / w.localSec).toFixed(2);
+    const remotePct = (((w.baselineSec - w.remoteSec) / w.baselineSec) * 100).toFixed(1);
+    const multiFactor = ((w.baselineSec * 3) / w.multi3WallSec).toFixed(2);
+
+    document.getElementById("hero-before-val").textContent = w.baselineSec.toFixed(2) + "s";
+    document.getElementById("hero-after-val").textContent = w.localSec.toFixed(2) + "s";
+    document.getElementById("hero-saved-val").textContent =
+      `-${savedSec.toFixed(2)}s (-${savedPct}% \u00b7 ${speedup}x)`;
+    document.getElementById("hero-hit-label").textContent = w.hitLabel;
+
+    document.getElementById("delta-remote").textContent = `-${remotePct}%`;
+    document.getElementById("delta-local").textContent = `-${savedPct}%`;
+    document.getElementById("delta-multi").textContent = `${multiFactor}x`;
+
+    const subRemote = document.getElementById("sub-remote");
+    if (subRemote) {
+      subRemote.textContent = currentLang === "ko" ? w.remoteNoteKo : w.remoteNoteEn;
+    }
+    const subMulti = document.getElementById("sub-multi");
+    if (subMulti) {
+      subMulti.textContent =
+        currentLang === "ko"
+          ? `1대에서 3건 동시 완주 합산 ${w.multi3WallSec.toFixed(2)}초 (메모리 스왑 0)`
+          : `3 clean builds finished together in ${w.multi3WallSec.toFixed(2)}s (0 swap)`;
+    }
+
+    const scaleContainer = document.getElementById("tb-scale-ticks");
+    if (scaleContainer) {
+      const positions = [0, 20, 40, 60, 80, Math.min(96.5, (w.baselineSec / w.scaleMax) * 100)];
+      scaleContainer.innerHTML = w.ticks
+        .map((label, idx) => `<span style="left: ${positions[idx].toFixed(1)}%">${label}</span>`)
+        .join("");
+    }
+
+    if (animate) {
+      runChronographSweep();
+    } else {
+      if (raceAnimFrame) cancelAnimationFrame(raceAnimFrame);
+      document.getElementById("playhead-clock").textContent = w.baselineSec.toFixed(2) + "s";
+      document.getElementById("bar-vanilla").style.width = ((w.baselineSec / w.scaleMax) * 100).toFixed(2) + "%";
+      document.getElementById("bar-remote").style.width = ((w.remoteSec / w.scaleMax) * 100).toFixed(2) + "%";
+      document.getElementById("bar-local").style.width = ((w.localSec / w.scaleMax) * 100).toFixed(2) + "%";
+      document.getElementById("bar-multi").style.width = ((effMulti / w.scaleMax) * 100).toFixed(2) + "%";
+      document.getElementById("time-vanilla").textContent = w.baselineSec.toFixed(2) + "s";
+      document.getElementById("time-remote").textContent = w.remoteSec.toFixed(2) + "s";
+      document.getElementById("time-local").textContent = w.localSec.toFixed(2) + "s";
+      document.getElementById("time-multi").textContent = effMulti.toFixed(2) + "s";
+    }
+  }
+
   function runChronographSweep() {
     if (raceAnimFrame) cancelAnimationFrame(raceAnimFrame);
-    const scaleMaxSec = 150.0;
-    const endSec = 143.16;
+    const w = WORKLOADS[currentHeroWorkloadKey];
+    const scaleMaxSec = w.scaleMax;
+    const endSec = w.baselineSec;
     const targets = [
-      { barId: "bar-vanilla", timeId: "time-vanilla", sec: 143.16 },
-      { barId: "bar-remote", timeId: "time-remote", sec: 56.82 },
-      { barId: "bar-local", timeId: "time-local", sec: 49.58 },
-      { barId: "bar-multi", timeId: "time-multi", sec: 29.46 }
+      { barId: "bar-vanilla", timeId: "time-vanilla", sec: w.baselineSec },
+      { barId: "bar-remote", timeId: "time-remote", sec: w.remoteSec },
+      { barId: "bar-local", timeId: "time-local", sec: w.localSec },
+      { barId: "bar-multi", timeId: "time-multi", sec: w.multi3WallSec / 3 }
     ];
 
     const playhead = document.getElementById("playhead-line");
     const clockEl = document.getElementById("playhead-clock");
     const rowsContainer = document.getElementById("chrono-rows");
-    const durationMs = 2300;
+    const durationMs = 2100;
     const start = performance.now();
 
     if (playhead) {
@@ -209,7 +279,7 @@ hyperbuild signature-hash Sources/CoreModule`
 
     function tick(now) {
       const t = Math.min(1, (now - start) / durationMs);
-      const eased = 1 - Math.pow(1 - t, 2.2);
+      const eased = 1 - Math.pow(1 - t, 2.1);
       const simSec = eased * endSec;
 
       if (clockEl) {
@@ -217,7 +287,7 @@ hyperbuild signature-hash Sources/CoreModule`
       }
 
       if (playhead && rowsContainer && window.innerWidth > 720) {
-        const trackWidth = rowsContainer.clientWidth - 270 - 124;
+        const trackWidth = rowsContainer.clientWidth - 274 - 124;
         if (trackWidth > 0) {
           const px = (simSec / scaleMaxSec) * trackWidth;
           playhead.style.left = px.toFixed(1) + "px";
@@ -332,6 +402,14 @@ hyperbuild signature-hash Sources/CoreModule`
 
     document.getElementById("replay-race-btn").addEventListener("click", runChronographSweep);
 
+    document.querySelectorAll(".tb-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        currentHeroWorkloadKey = tab.dataset.heroWk;
+        document.querySelectorAll(".tb-tab").forEach((t) => t.classList.toggle("active", t === tab));
+        renderHeroTimeboard(true);
+      });
+    });
+
     document.querySelectorAll(".wk-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
         currentWorkloadKey = tab.dataset.workload;
@@ -361,5 +439,6 @@ hyperbuild signature-hash Sources/CoreModule`
 
     document.getElementById("deploy-code").textContent = DEPLOY_SNIPPETS[currentDeployKey];
     applyLanguage(currentLang);
+    runChronographSweep();
   });
 })();

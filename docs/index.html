@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HyperSwiftBuild - Native LLVM CAS &amp; Distributed Build System for Xcode</title>
-  <meta name="description" content="Cut clean Xcode builds by 60-73% and run 4.86x more concurrent CI builds per Mac without touching your .xcodeproj. Built in Swift 6 on LLVM CAS, APFS clonefile(2), and Distributed Actors.">
-  <meta property="og:title" content="HyperSwiftBuild - 60-73% Faster Clean Xcode Builds">
+  <title>HyperSwiftBuild - 143.2s to 49.6s Clean Xcode Builds</title>
+  <meta name="description" content="Cut clean Xcode builds from 143.16s down to 49.58s (-65.4%) and up to -72.9% across checkouts with zero .xcodeproj changes. Built in Swift 6 on LLVM CAS and APFS clonefile(2).">
+  <meta property="og:title" content="HyperSwiftBuild - 143.2s to 49.6s Clean Xcode Builds (-65.4%)">
   <meta property="og:description" content="Zero-migration LLVM CAS, actool/ibtool caching, and multi-tenant build governor for Xcode. 5,148/5,148 (100%) clean-build cache hit rate.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://froloth.github.io/HyperSwiftBuild/">
@@ -30,7 +30,7 @@
       </a>
 
       <nav class="site-nav" aria-label="Primary">
-        <a href="#telemetry" data-en="Telemetry" data-ko="실측 데이터">Telemetry</a>
+        <a href="#telemetry" data-en="Phase Breakdown" data-ko="단계별 단축량">Phase Breakdown</a>
         <a href="#anatomy" data-en="Anatomy" data-ko="시스템 해부">Anatomy</a>
         <a href="#economics" data-en="Fleet Sizing" data-ko="인프라 산출">Fleet Sizing</a>
         <a href="#rollout" data-en="Deployment" data-ko="배포 매뉴얼">Deployment</a>
@@ -51,31 +51,29 @@
   </header>
 
   <main>
-    <!-- CHAPTER I: Archival Paper Editorial Hero -->
+    <!-- CHAPTER I: Above-the-Fold Build-Time Reduction Specimen -->
     <section class="hero-sheet">
       <div class="frame">
-        <!-- Top Technical Metadata Ledger -->
         <div class="spec-strip">
-          <div><span class="spec-k">TARGET</span> <span class="spec-v">XCODE 26+ / 27.3 (ARM64)</span></div>
-          <div><span class="spec-k">WIRE</span> <span class="spec-v">LLVM CASDB v1 + HTTP/2 gRPC</span></div>
-          <div><span class="spec-k">KERNEL</span> <span class="spec-v">APFS CLONEFILE(2) + MACH VM</span></div>
-          <div><span class="spec-k">LICENSE</span> <span class="spec-v">APACHE-2.0 / FROLOTH</span></div>
+          <div><span class="spec-k">BENCHMARK</span> <span class="spec-v">100% CLEAN BUILD (RM -RF DERIVEDDATA)</span></div>
+          <div><span class="spec-k">TOOLCHAIN</span> <span class="spec-v">XCODE 26+ / 27.3 ARM64</span></div>
+          <div><span class="spec-k">MIGRATION</span> <span class="spec-v">0 LINES (.XCODEPROJ / TUIST / SWIFTPM)</span></div>
+          <div><span class="spec-k">LICENSE</span> <span class="spec-v">GPL-3.0 / FROLOTH</span></div>
         </div>
 
-        <div class="hero-editorial">
+        <!-- Editorial Lead + Monumental Time Delta -->
+        <div class="hero-top-grid">
           <div class="hero-headline-col">
             <h1 class="display-title">
-              <span class="en-only">Clean Xcode builds in <em class="serif-italic">one-third</em> the time. Without touching your project.</span>
-              <span class="ko-only">프로젝트 수정 한 줄 없이,<br>Xcode 클린 빌드를 3분의 1로.</span>
+              <span class="en-only">2m 23s clean builds, finished in <em class="serif-italic">49 seconds.</em></span>
+              <span class="ko-only">2분 23초 걸리던 클린 빌드,<br><span class="ko-vermilion">49초</span> 만에 끝납니다.</span>
             </h1>
+            <p class="editorial-dek" data-en="Prepend hyperbuild build -- to your existing xcodebuild command. Native Swift 6 LLVM CAS, single-threaded actool/ibtool caching, and APFS clonefile(2) zero-copy eliminate up to 72.9% of clean wall-clock build time with zero project changes." data-ko="기존 xcodebuild 명령 앞에 hyperbuild build -- 만 붙이면 됩니다. 프로젝트 설정 수정 한 줄 없이 Xcode 내부 LLVM CAS와 단일 스레드 actool/ibtool 캐시, APFS 제로카피 복원이 결합되어 클린 빌드 시간을 최대 72.9% 도려냅니다.">
+              Prepend hyperbuild build -- to your existing xcodebuild command. Native Swift 6 LLVM CAS, single-threaded actool/ibtool caching, and APFS clonefile(2) zero-copy eliminate up to 72.9% of clean wall-clock build time with zero project changes.
+            </p>
           </div>
 
-          <div class="hero-aside-col">
-            <p class="editorial-dek" data-en="HyperSwiftBuild implements Xcode's native sub-file LLVM Content-Addressable Storage protocol in Swift 6, unifies single-threaded actool and ibtool outputs into the same content graph, and governs multi-tenant Apple Silicon CI runners at 4.86x density." data-ko="HyperSwiftBuild는 Xcode 컴파일러 내부의 서브파일 LLVM CAS 프로토콜을 순수 Swift 6로 구현하고, 단일 스레드 병목인 actool 및 ibtool 리소스 컴파일을 동일 해시 그래프에 통합하며, 단일 Mac Runner의 동시 빌드 처리량을 4.86배로 끌어올립니다.">
-              HyperSwiftBuild implements Xcode's native sub-file LLVM Content-Addressable Storage protocol in Swift 6, unifies single-threaded actool and ibtool outputs into the same content graph, and governs multi-tenant Apple Silicon CI runners at 4.86x density.
-            </p>
-
-            <!-- Crisp Hairline Terminal Block -->
+          <div class="hero-install-col">
             <div class="cmd-ledger">
               <div class="cmd-ledger-bar">
                 <div class="cmd-modes" role="tablist">
@@ -96,158 +94,163 @@
                 <span aria-hidden="true">&#8594;</span>
               </a>
               <a class="action-plain" href="#telemetry">
-                <span data-en="Inspect clean-build proof" data-ko="클린 빌드 실측 원장 확인">Inspect clean-build proof</span>
+                <span data-en="See phase-by-phase CPU savings" data-ko="컴파일 단계별 단축 내역 보기">See phase-by-phase CPU savings</span>
               </a>
             </div>
           </div>
         </div>
 
-        <!-- Architectural Proof Figures (Hairline Ledger, Not SaaS Cards) -->
-        <div class="proof-ledger" aria-label="Verified clean build summary">
-          <div class="proof-cell">
-            <div class="proof-caption" data-en="19,954-File Clean Build" data-ko="19,954개 파일 완전 클린 빌드">19,954-File Clean Build</div>
-            <div class="proof-figure tabular">143.2<span class="unit">s</span> <span class="vermilion-arrow">&#8594;</span> 49.6<span class="unit">s</span></div>
-            <div class="proof-note" data-en="-65.4% wall-clock after rm -rf DerivedData" data-ko="매 실행 전 rm -rf DerivedData 기준 -65.4%">-65.4% wall-clock after rm -rf DerivedData</div>
+        <!-- ABOVE-THE-FOLD CENTERPIECE: Live Clean-Build Time Reduction Board -->
+        <div class="hero-timeboard" aria-label="Measured clean build time reduction">
+          <div class="timeboard-head">
+            <div class="tb-switcher" role="tablist" aria-label="Measured projects">
+              <button type="button" class="tb-tab active" data-hero-wk="enterprise">
+                <span class="tb-tab-title" data-en="71-Project Enterprise iOS" data-ko="대형 iOS (71개 프로젝트)">71-Project Enterprise iOS</span>
+                <span class="tb-tab-delta tabular">-65.4%</span>
+              </button>
+              <button type="button" class="tb-tab" data-hero-wk="multiplatform">
+                <span class="tb-tab-title" data-en="iOS + watchOS App" data-ko="iOS + watchOS 멀티타겟">iOS + watchOS App</span>
+                <span class="tb-tab-delta tabular">-72.9%</span>
+              </button>
+              <button type="button" class="tb-tab" data-hero-wk="swiftpm">
+                <span class="tb-tab-title" data-en="macOS SwiftPM (15 Schemes)" data-ko="macOS SwiftPM (15개 스킴)">macOS SwiftPM (15 Schemes)</span>
+                <span class="tb-tab-delta tabular">-47.2%</span>
+              </button>
+            </div>
+
+            <div class="tb-controls">
+              <span class="tb-clock-label" data-en="WALL CLOCK" data-ko="경과 시간">WALL CLOCK</span>
+              <strong class="tb-clock tabular" id="playhead-clock">143.16s</strong>
+              <button type="button" class="tb-replay" id="replay-race-btn" data-en="Replay Race" data-ko="실측 재생">Replay Race</button>
+            </div>
           </div>
 
-          <div class="proof-cell">
-            <div class="proof-caption" data-en="Action Cache Determinism" data-ko="머신 간 액션 캐시 적중률">Action Cache Determinism</div>
-            <div class="proof-figure tabular">5,148<span class="unit">/5,148</span></div>
-            <div class="proof-note" data-en="100.0% hit rate across separate networks &amp; paths" data-ko="별도 네트워크 원격 Hub 및 상이한 경로 간 100.0% 적중">100.0% hit rate across separate networks &amp; paths</div>
+          <!-- Monumental Before -> After Headline Readout -->
+          <div class="timeboard-delta-strip tabular">
+            <div class="td-before">
+              <span class="td-k" data-en="VANILLA XCODEBUILD CLEAN" data-ko="순정 XCODEBUILD 클린 빌드">VANILLA XCODEBUILD CLEAN</span>
+              <span class="td-val muted" id="hero-before-val">143.16s</span>
+            </div>
+            <div class="td-arrow" aria-hidden="true">&#8594;</div>
+            <div class="td-after">
+              <span class="td-k" data-en="HYPERSWIFTBUILD CLEAN (L1 CAS)" data-ko="HYPERSWIFTBUILD 클린 빌드 (L1 CAS)">HYPERSWIFTBUILD CLEAN (L1 CAS)</span>
+              <span class="td-val" id="hero-after-val">49.58s</span>
+            </div>
+            <div class="td-saved">
+              <span class="td-k" data-en="TIME ELIMINATED PER BUILD" data-ko="1회 빌드당 즉시 단축된 시간">TIME ELIMINATED PER BUILD</span>
+              <span class="td-val vermilion" id="hero-saved-val">-93.58s (-65.4% · 2.89x)</span>
+            </div>
           </div>
 
-          <div class="proof-cell">
-            <div class="proof-caption" data-en="Single-Mac CI Throughput" data-ko="단일 Mac 동시 CI 처리량">Single-Mac CI Throughput</div>
-            <div class="proof-figure tabular">4.86<span class="unit">x</span></div>
-            <div class="proof-note" data-en="3 simultaneous clean builds in 88.38s (29.46s/build)" data-ko="단일 기기 3건 동시 클린 빌드 88.38초 완주 (건당 29.46초)">3 simultaneous clean builds in 88.38s (29.46s/build)</div>
+          <!-- Calibrated Horizontal Ruler & Live Bars -->
+          <div class="tb-ruler-head tabular">
+            <div class="tb-col-label" data-en="CLEAN BUILD MODE (RM -RF DERIVEDDATA)" data-ko="클린 빌드 조건 (매 실행 전 RM -RF DERIVEDDATA)">CLEAN BUILD MODE (RM -RF DERIVEDDATA)</div>
+            <div class="tb-col-scale" id="tb-scale-ticks">
+              <span style="left: 0%">0s</span>
+              <span style="left: 20%">30s</span>
+              <span style="left: 40%">60s</span>
+              <span style="left: 60%">90s</span>
+              <span style="left: 80%">120s</span>
+              <span style="left: 95.4%">143s</span>
+            </div>
+            <div class="tb-col-num" data-en="RESULT" data-ko="완주 기록">RESULT</div>
           </div>
 
-          <div class="proof-cell">
-            <div class="proof-caption" data-en="Project Files Modified" data-ko="기존 프로젝트 파일 수정">Project Files Modified</div>
-            <div class="proof-figure tabular">0<span class="unit unit-word" data-en="lines" data-ko="줄">lines</span></div>
-            <div class="proof-note" data-en="Works as-is with .xcodeproj, Tuist, CocoaPods, SwiftPM" data-ko=".xcodeproj, Tuist, CocoaPods, SwiftPM 무수정 즉시 호환">Works as-is with .xcodeproj, Tuist, CocoaPods, SwiftPM</div>
+          <div class="tb-rows" id="chrono-rows">
+            <div class="tb-playhead" id="playhead-line" aria-hidden="true"></div>
+
+            <div class="tb-row">
+              <div class="tb-spec">
+                <strong>Vanilla xcodebuild</strong>
+                <span data-en="Cold clean build baseline" data-ko="순정 클린 빌드 기준선">Cold clean build baseline</span>
+              </div>
+              <div class="tb-track">
+                <div class="tb-bar tb-bar-baseline" id="bar-vanilla" style="width: 95.44%"></div>
+              </div>
+              <div class="tb-num tabular">
+                <strong id="time-vanilla">143.16s</strong>
+                <small>1.00x</small>
+              </div>
+            </div>
+
+            <div class="tb-row">
+              <div class="tb-spec">
+                <strong data-en="Remote Cache Hub (TCP)" data-ko="별도 네트워크 원격 Hub (TCP)">Remote Cache Hub (TCP)</strong>
+                <span id="sub-remote" data-en="0 B local cache, 1.40 GB pulled over HTTP/2" data-ko="로컬 캐시 0 B 상태에서 원격 Hub 다운로드">0 B local cache, 1.40 GB pulled over HTTP/2</span>
+              </div>
+              <div class="tb-track">
+                <div class="tb-bar tb-bar-remote" id="bar-remote" style="width: 37.88%"></div>
+              </div>
+              <div class="tb-num tabular">
+                <strong id="time-remote">56.82s</strong>
+                <small id="delta-remote">-60.3%</small>
+              </div>
+            </div>
+
+            <div class="tb-row">
+              <div class="tb-spec">
+                <strong data-en="HyperSwiftBuild Local Clean" data-ko="로컬 L1 NVMe 제로카피 클린 빌드">HyperSwiftBuild Local Clean</strong>
+                <span data-en="Wiped DerivedData, APFS clonefile(2) zero-copy" data-ko="DerivedData 완전 삭제 후 APFS 제로카피 복원">Wiped DerivedData, APFS clonefile(2) zero-copy</span>
+              </div>
+              <div class="tb-track">
+                <div class="tb-bar tb-bar-local" id="bar-local" style="width: 33.05%"></div>
+              </div>
+              <div class="tb-num tabular">
+                <strong id="time-local">49.58s</strong>
+                <small class="vermilion" id="delta-local">-65.4%</small>
+              </div>
+            </div>
+
+            <div class="tb-row">
+              <div class="tb-spec">
+                <strong data-en="3x Concurrent CI Slots (Per Build)" data-ko="단일 Mac 3중 동시 클린 빌드 (건당 실효)">3x Concurrent CI Slots (Per Build)</strong>
+                <span id="sub-multi" data-en="3 clean builds finished together in 88.38s (0 swap)" data-ko="1대에서 3건 동시 완주 합산 88.38초 (메모리 스왑 0)">3 clean builds finished together in 88.38s (0 swap)</span>
+              </div>
+              <div class="tb-track">
+                <div class="tb-bar tb-bar-multi" id="bar-multi" style="width: 19.64%"></div>
+              </div>
+              <div class="tb-num tabular">
+                <strong class="vermilion" id="time-multi">29.46s</strong>
+                <small class="vermilion" id="delta-multi">4.86x</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="timeboard-foot tabular">
+            <div><span class="tf-k" data-en="ACTION CACHE HIT RATE" data-ko="액션 캐시 적중률">ACTION CACHE HIT RATE</span> <strong id="hero-hit-label">5,148 / 5,148 (100.0%)</strong></div>
+            <div><span class="tf-k" data-en="APFS WORKSPACE CLONE" data-ko="APFS 워크스페이스 복제">APFS WORKSPACE CLONE</span> <strong>2.33 ms</strong></div>
+            <div><span class="tf-k" data-en="HOST HARDWARE" data-ko="측정 하드웨어">HOST HARDWARE</span> <strong>18-Core Apple Silicon · Xcode 27.3</strong></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- CHAPTER II: Matte Carbon Precision Instrument Bench -->
+    <!-- CHAPTER II: Matte Carbon Phase-by-Phase CPU Time Collapse -->
     <section class="instrument-stage" id="telemetry">
       <div class="frame">
         <div class="stage-head">
           <div class="stage-head-left">
-            <div class="index-mark">FIG. 01 - EMPIRICAL CLEAN-BUILD CHRONOGRAPH</div>
-            <h2 class="stage-title" data-en="Every build measured from an empty DerivedData directory." data-ko="모든 수치는 빈 DerivedData에서 출발한 100% 클린 빌드입니다.">Every build measured from an empty DerivedData directory.</h2>
+            <div class="index-mark">FIG. 02 - WHERE 93.6 SECONDS OF CLEAN BUILD TIME VANISHED</div>
+            <h2 class="stage-title" data-en="98% of compiler and asset catalog CPU work, eliminated." data-ko="컴파일러와 에셋 카탈로그 CPU 연산의 98%가 사라집니다.">98% of compiler and asset catalog CPU work, eliminated.</h2>
           </div>
           <div class="stage-head-right">
-            <p data-en="Measured on an 18-core Apple Silicon workstation running Xcode 27.3 (Swift 6.4.4) against a 71-subproject, 19,954-file production iOS workspace." data-ko="18코어 Apple Silicon 워크스테이션(Xcode 27.3 / Swift 6.4.4)에서 71개 서브프로젝트, 19,954개 Swift 및 Objective-C 파일로 구성된 실제 대규모 iOS 워크스페이스를 매번 완전 초기화 후 실측했습니다.">
-              Measured on an 18-core Apple Silicon workstation running Xcode 27.3 (Swift 6.4.4) against a 71-subproject, 19,954-file production iOS workspace.
+            <p data-en="Raw cumulative phase timings reported by xcodebuild -showBuildTimingSummary on the 71-subproject, 19,954-file workspace after rm -rf DerivedData. Only fast dependency scanning and final Mach-O linking remain." data-ko="71개 서브프로젝트, 19,954개 파일 워크스페이스에서 DerivedData 완전 삭제 후 xcodebuild -showBuildTimingSummary가 출력한 단계별 누적 CPU 시간 실측치입니다. 의존성 스캔과 최종 링킹만 남고 중복 컴파일이 통째로 제거됩니다.">
+              Raw cumulative phase timings reported by xcodebuild -showBuildTimingSummary on the 71-subproject, 19,954-file workspace after rm -rf DerivedData. Only fast dependency scanning and final Mach-O linking remain.
             </p>
           </div>
         </div>
 
-        <!-- Calibrated Horizontal Time-Profiler Ruler -->
-        <div class="chronograph" aria-label="Calibrated clean build timeline">
-          <div class="chronograph-toolbar">
-            <div class="chrono-readout tabular">
-              <span class="readout-label" data-en="ELAPSED WALL CLOCK" data-ko="경과 벽시계 시간">ELAPSED WALL CLOCK</span>
-              <span class="readout-clock" id="playhead-clock">143.16s</span>
-            </div>
-            <button type="button" class="chrono-trigger" id="replay-race-btn">
-              <span data-en="Run Chronograph Sweep" data-ko="타임라인 실측 재생">Run Chronograph Sweep</span>
-            </button>
-          </div>
-
-          <!-- Calibrated Scale Ticks (0s .. 150s) -->
-          <div class="ruler-grid">
-            <div class="ruler-label-col" data-en="CONFIGURATION" data-ko="측정 환경 및 토폴로지">CONFIGURATION</div>
-            <div class="ruler-scale-col">
-              <div class="ruler-ticks tabular">
-                <span style="left: 0%">0s</span>
-                <span style="left: 20%">30s</span>
-                <span style="left: 40%">60s</span>
-                <span style="left: 60%">90s</span>
-                <span style="left: 80%">120s</span>
-                <span style="left: 95.44%">143.2s</span>
-              </div>
-            </div>
-            <div class="ruler-num-col" data-en="WALL TIME" data-ko="완주 시간">WALL TIME</div>
-          </div>
-
-          <div class="chrono-rows" id="chrono-rows">
-            <!-- Playhead hairline sweeping across tracks -->
-            <div class="playhead-line" id="playhead-line" style="left: 95.44%" aria-hidden="true"></div>
-
-            <div class="chrono-row">
-              <div class="row-spec">
-                <div class="row-title">Vanilla xcodebuild</div>
-                <div class="row-sub" data-en="Cold baseline, full Swift/Clang/actool compile" data-ko="순정 클린 빌드 기준선">Cold baseline, full Swift/Clang/actool compile</div>
-              </div>
-              <div class="row-track">
-                <div class="trace-bar trace-muted" id="bar-vanilla" style="width: 95.44%"></div>
-              </div>
-              <div class="row-metric tabular">
-                <span id="time-vanilla">143.16s</span>
-                <small>1.00x</small>
-              </div>
-            </div>
-
-            <div class="chrono-row">
-              <div class="row-spec">
-                <div class="row-title" data-en="Remote Cache Hub (TCP)" data-ko="별도 네트워크 원격 Hub (TCP)">Remote Cache Hub (TCP)</div>
-                <div class="row-sub" data-en="0 B local cache, 1.40 GB (9,537 objects) HTTP/2 pull" data-ko="로컬 캐시 0 B 상태에서 1.40 GB 원격 수신">0 B local cache, 1.40 GB (9,537 objects) HTTP/2 pull</div>
-              </div>
-              <div class="row-track">
-                <div class="trace-bar trace-bone" id="bar-remote" style="width: 37.88%"></div>
-              </div>
-              <div class="row-metric tabular">
-                <span id="time-remote">56.82s</span>
-                <small class="delta-tag">-60.3%</small>
-              </div>
-            </div>
-
-            <div class="chrono-row">
-              <div class="row-spec">
-                <div class="row-title" data-en="Local L1 NVMe CAS" data-ko="로컬 L1 NVMe 제로카피 CAS">Local L1 NVMe CAS</div>
-                <div class="row-sub" data-en="Wiped DerivedData, APFS clonefile(2) materialization" data-ko="DerivedData 삭제 후 APFS clonefile 즉시 복원">Wiped DerivedData, APFS clonefile(2) materialization</div>
-              </div>
-              <div class="row-track">
-                <div class="trace-bar trace-vermilion" id="bar-local" style="width: 33.05%"></div>
-              </div>
-              <div class="row-metric tabular">
-                <span id="time-local">49.58s</span>
-                <small class="delta-tag">-65.4%</small>
-              </div>
-            </div>
-
-            <div class="chrono-row">
-              <div class="row-spec">
-                <div class="row-title" data-en="3x Multi-Tenant Runner (Effective)" data-ko="단일 Mac 3중 동시 클린 빌드 (건당 실효)">3x Multi-Tenant Runner (Effective)</div>
-                <div class="row-sub" data-en="3 clean builds finished together in 88.38s (-jobs 14/9/6, 0 swap)" data-ko="1대에서 3건 동시 88.38초 완주 (-jobs 14/9/6, 스왑 0)">3 clean builds finished together in 88.38s (-jobs 14/9/6, 0 swap)</div>
-              </div>
-              <div class="row-track">
-                <div class="trace-bar trace-vermilion-bright" id="bar-multi" style="width: 19.64%"></div>
-              </div>
-              <div class="row-metric tabular">
-                <span id="time-multi">29.46s</span>
-                <small class="delta-vermilion">4.86x</small>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Compiler & Resource Phase Table (True Engineering Data Table) -->
         <div class="ledger-split">
           <div class="ledger-block">
-            <div class="block-caption">FIG. 02 - XCODEBUILD -SHOWBUILDTIMINGSUMMARY (CUMULATIVE CPU TIME)</div>
+            <div class="block-caption">XCODEBUILD -SHOWBUILDTIMINGSUMMARY (CUMULATIVE CPU SECONDS)</div>
             <table class="data-table tabular">
               <thead>
                 <tr>
-                  <th data-en="Build Phase" data-ko="빌드 페이즈">Build Phase</th>
-                  <th class="num" data-en="Tasks" data-ko="태스크">Tasks</th>
-                  <th class="num" data-en="Vanilla" data-ko="순정">Vanilla</th>
+                  <th data-en="Build Phase" data-ko="빌드 단계">Build Phase</th>
+                  <th class="num" data-en="Tasks" data-ko="태스크 수">Tasks</th>
+                  <th class="num" data-en="Vanilla" data-ko="순정 클린">Vanilla</th>
                   <th class="num" data-en="HyperBuild" data-ko="적용 후">HyperBuild</th>
-                  <th class="num" data-en="Eliminated" data-ko="제거율">Eliminated</th>
+                  <th class="num" data-en="Time Saved" data-ko="단축률">Time Saved</th>
                 </tr>
               </thead>
               <tbody>
@@ -256,70 +259,70 @@
                   <td class="num muted">864</td>
                   <td class="num muted">582.29s</td>
                   <td class="num strong">11.45s</td>
-                  <td class="num vermilion">-98.0%</td>
+                  <td class="num vermilion">-98.0% (50.8x)</td>
                 </tr>
                 <tr>
                   <td><code>CompileC</code> <span class="table-sub">Obj-C / C++</span></td>
                   <td class="num muted">1,099</td>
                   <td class="num muted">424.16s</td>
                   <td class="num strong">5.24s</td>
-                  <td class="num vermilion">-98.8%</td>
+                  <td class="num vermilion">-98.8% (80.9x)</td>
                 </tr>
                 <tr>
                   <td><code>CompileAssetCatalog</code> <span class="table-sub">actool</span></td>
                   <td class="num muted">2</td>
                   <td class="num muted">82.49s</td>
                   <td class="num strong">1.12s</td>
-                  <td class="num vermilion">-98.6%</td>
+                  <td class="num vermilion">-98.6% (73.6x)</td>
                 </tr>
                 <tr>
                   <td><code>SwiftEmitModule</code></td>
                   <td class="num muted">70</td>
                   <td class="num muted">55.03s</td>
                   <td class="num strong">0.81s</td>
-                  <td class="num vermilion">-98.5%</td>
+                  <td class="num vermilion">-98.5% (67.9x)</td>
                 </tr>
                 <tr>
                   <td><code>CompileStoryboard</code> <span class="table-sub">ibtool</span></td>
                   <td class="num muted">11</td>
                   <td class="num muted">24.11s</td>
                   <td class="num strong">3.58s</td>
-                  <td class="num vermilion">-85.2%</td>
+                  <td class="num vermilion">-85.2% (6.7x)</td>
                 </tr>
               </tbody>
             </table>
           </div>
 
           <div class="ledger-block">
-            <div class="block-caption">FIG. 03 - CROSS-PROJECT &amp; CROSS-PATH VERIFICATION</div>
+            <div class="block-caption">MULTI-TENANT CONCURRENT CLEAN BUILDS ON A SINGLE MAC</div>
             <div class="cross-list">
               <div class="cross-item">
                 <div class="cross-head">
-                  <strong data-en="iOS + watchOS Multi-Target .xcodeproj" data-ko="iOS + watchOS 멀티타겟 .xcodeproj">iOS + watchOS Multi-Target .xcodeproj</strong>
-                  <span class="tabular vermilion">-72.9% (3.69x)</span>
+                  <strong data-en="3 Sequential Vanilla Clean Builds" data-ko="순정 xcodebuild 3회 순차 클린 빌드">3 Sequential Vanilla Clean Builds</strong>
+                  <span class="tabular muted">429.48s (7m 09s)</span>
                 </div>
-                <p data-en="Built clean in Directory A (12.84s baseline -> 8.98s cold populate), then built clean in a separate checkout Directory B in 3.48s with 310 / 310 (100.0%) Action Cache hits." data-ko="경로 A에서 콜드 빌드(순정 12.84초 -> 8.98초) 후 완전히 다른 체크아웃 경로 B에서 클린 빌드 시 3.48초 완주 (310 / 310 = 100.0% 적중).">
-                  Built clean in Directory A (12.84s baseline -&gt; 8.98s cold populate), then built clean in a separate checkout Directory B in 3.48s with 310 / 310 (100.0%) Action Cache hits.
+                <p data-en="Running 3 vanilla xcodebuild jobs concurrently on one Mac spawns 3 x N compiler frontends, exhausting Unified Memory and thrashing NVMe swap." data-ko="한 대의 Mac에서 순정 xcodebuild 3개를 동시에 띄우면 3 x 코어 수만큼 컴파일러 프로세스가 폭주하여 Unified Memory 스와핑으로 오히려 느려집니다.">
+                  Running 3 vanilla xcodebuild jobs concurrently on one Mac spawns 3 x N compiler frontends, exhausting Unified Memory and thrashing NVMe swap.
                 </p>
               </div>
 
               <div class="cross-item">
                 <div class="cross-head">
-                  <strong data-en="macOS 4-Package SwiftPM .xcworkspace" data-ko="macOS 4개 로컬 SwiftPM 패키지 .xcworkspace">macOS 4-Package SwiftPM .xcworkspace</strong>
-                  <span class="tabular vermilion">-47.2% (1.89x)</span>
+                  <strong data-en="3 Simultaneous HyperSwiftBuild Clean Builds" data-ko="HyperSwiftBuild 3건 동시 클린 빌드 완주">3 Simultaneous HyperSwiftBuild Clean Builds</strong>
+                  <span class="tabular vermilion">88.38s (29.46s / build)</span>
                 </div>
-                <p data-en="15 schemes with Objective-C bridging headers: 14.69s clean baseline down to 7.76s clean hit (342 / 342 = 100.0% hit rate; remaining wall time is SwiftPM graph resolution and ld)." data-ko="15개 스킴 및 Obj-C 브리지 포함 워크스페이스: 순정 14.69초에서 클린 히트 7.76초로 단축 (342 / 342 = 100.0% 적중, 잔여 시간은 SwiftPM 패키지 그래프 해석 및 링킹).">
-                  15 schemes with Objective-C bridging headers: 14.69s clean baseline down to 7.76s clean hit (342 / 342 = 100.0% hit rate; remaining wall time is SwiftPM graph resolution and ld).
+                <p data-en="HostResourceGovernor dynamically partitioned -jobs 14 / 9 / 6 across slots, serving 6.66 GB across 11,665 APFS zero-copy clones with 0 bytes of swap (4.86x throughput)." data-ko="HostResourceGovernor가 실시간 가용 메모리에 맞춰 -jobs 14 / 9 / 6을 동적 배분하고, 11,665건(6.66 GB)을 APFS 제로카피로 복원하여 스왑 0바이트로 88.38초 만에 3건을 동시 완주했습니다 (4.86배 처리량).">
+                  HostResourceGovernor dynamically partitioned -jobs 14 / 9 / 6 across slots, serving 6.66 GB across 11,665 APFS zero-copy clones with 0 bytes of swap (4.86x throughput).
                 </p>
               </div>
 
               <div class="cross-item">
                 <div class="cross-head">
-                  <strong data-en="APFS Copy-on-Write Workspace Cloner" data-ko="APFS Copy-on-Write 워크스페이스 즉시 복제">APFS Copy-on-Write Workspace Cloner</strong>
-                  <span class="tabular">2.33 ms</span>
+                  <strong data-en="Cross-Directory &amp; Separate-Network Determinism" data-ko="경로 및 네트워크가 달라도 100.0% 동일한 캐시 적중">Cross-Directory &amp; Separate-Network Determinism</strong>
+                  <span class="tabular">100.0% Hit</span>
                 </div>
-                <p data-en="hyperbuild clone-workspace duplicates multi-gigabyte repositories into isolated concurrent CI runner slots in milliseconds with zero additional SSD block allocation." data-ko="hyperbuild clone-workspace가 수 기가바이트 레포지토리를 디스크 추가 점유 0바이트로 2.33ms 만에 독립된 동시 빌드 슬롯에 복제합니다.">
-                  hyperbuild clone-workspace duplicates multi-gigabyte repositories into isolated concurrent CI runner slots in milliseconds with zero additional SSD block allocation.
+                <p data-en="Symlink-resolved prefix mappings (/^src, /^dd, /^objroot) keep Swift, Clang, actool, and ibtool cache keys identical across any CI runner path or developer laptop." data-ko="심볼릭 링크가 정규화된 Prefix Mapping(/^src, /^dd, /^objroot)으로 CI Runner와 개인 Mac의 폴더 경로가 완전히 달라도 100% 캐시가 적중합니다.">
+                  Symlink-resolved prefix mappings (/^src, /^dd, /^objroot) keep Swift, Clang, actool, and ibtool cache keys identical across any CI runner path or developer laptop.
                 </p>
               </div>
             </div>
@@ -332,7 +335,7 @@
     <section class="paper-section" id="anatomy">
       <div class="frame">
         <div class="editorial-header">
-          <div class="index-mark-ink">FIG. 04 - COMPILER, RESOURCE &amp; KERNEL ANATOMY</div>
+          <div class="index-mark-ink">FIG. 03 - COMPILER, RESOURCE &amp; KERNEL ANATOMY</div>
           <div class="editorial-header-grid">
             <h2 data-en="Why compiler caching alone never reaches a 65% clean speedup." data-ko="컴파일러 캐시만으로는 결코 클린 빌드 65% 단축에 도달할 수 없는 이유.">Why compiler caching alone never reaches a 65% clean speedup.</h2>
             <p data-en="Amdahl's law is unforgiving in Xcode. Once Swift and Clang tasks collapse by 98%, single-threaded asset compilation, SDK stat scans, symlink path drift, and concurrent runner stampedes take over the critical path. HyperSwiftBuild solves all five layers together." data-ko="Xcode 빌드에서 암달의 법칙은 냉정합니다. Swift와 Clang 컴파일을 98% 제거하는 순간 단일 스레드 actool/ibtool, SDK VFS 스탯 스캔, 심볼릭 링크 경로 불일치, 그리고 다중 Runner의 동시 중복 컴파일이 새로운 병목이 됩니다. HyperSwiftBuild는 다섯 계층을 단일 아키텍처로 해결합니다.">
@@ -344,11 +347,9 @@
         <!-- Inline Architectural Schematic SVG -->
         <div class="blueprint-box">
           <svg class="blueprint-svg" viewBox="0 0 1120 250" width="100%" role="img" aria-label="HyperSwiftBuild system dataflow schematic">
-            <!-- Hairline drafting frame -->
             <line x1="0" y1="36" x2="1120" y2="36" stroke="#D8D4CC" stroke-width="1"/>
             <text x="4" y="22" fill="#6E6B64" font-family="'IBM Plex Mono', monospace" font-size="10.5" letter-spacing="0.8">SCHEMATIC A - LOCAL ZERO-COPY UNIX SOCKET TO MULTI-RUNNER SINGLEFLIGHT MESH &amp; L3 ARCHIVE</text>
 
-            <!-- Node 1: Xcode / SWBBuildService -->
             <rect x="4" y="64" width="210" height="156" fill="#FAF9F6" stroke="#111110" stroke-width="1.2"/>
             <text x="18" y="88" fill="#6E6B64" font-family="'IBM Plex Mono', monospace" font-size="10">01 HOST TOOLCHAIN</text>
             <text x="18" y="110" fill="#111110" font-family="'Plus Jakarta Sans', sans-serif" font-size="13.5" font-weight="700">Xcode / xcodebuild</text>
@@ -358,13 +359,11 @@
             <text x="18" y="182" fill="#3A3834" font-family="'IBM Plex Mono', monospace" font-size="10.5">IBC_EXEC (ibtool)</text>
             <text x="18" y="202" fill="#3A3834" font-family="'IBM Plex Mono', monospace" font-size="10.5">Prefix Map /^src /^dd</text>
 
-            <!-- Connector 1 -> 2 -->
             <line x1="214" y1="142" x2="310" y2="142" stroke="#111110" stroke-width="1.2"/>
             <polygon points="310,142 303,138 303,146" fill="#111110"/>
             <text x="262" y="131" text-anchor="middle" fill="#111110" font-family="'IBM Plex Mono', monospace" font-size="9.5">cas.sock</text>
             <text x="262" y="158" text-anchor="middle" fill="#D9381E" font-family="'IBM Plex Mono', monospace" font-size="9.5">clonefile(2)</text>
 
-            <!-- Node 2: Local HyperCASDaemon -->
             <rect x="312" y="64" width="244" height="156" fill="#FAF9F6" stroke="#111110" stroke-width="1.5"/>
             <line x1="312" y1="64" x2="556" y2="64" stroke="#D9381E" stroke-width="3"/>
             <text x="328" y="88" fill="#D9381E" font-family="'IBM Plex Mono', monospace" font-size="10" font-weight="600">02 LOCAL SIDECAR DAEMON</text>
@@ -375,14 +374,12 @@
             <text x="328" y="182" fill="#3A3834" font-family="'IBM Plex Mono', monospace" font-size="10.5">SDKStatCache Zero-Copy Pool</text>
             <text x="328" y="202" fill="#3A3834" font-family="'IBM Plex Mono', monospace" font-size="10.5">Auto LRU Quota (--max-size-gb)</text>
 
-            <!-- Connector 2 -> 3 -->
             <line x1="556" y1="124" x2="664" y2="124" stroke="#111110" stroke-width="1.2"/>
             <polygon points="664,124 657,120 657,128" fill="#111110"/>
             <line x1="556" y1="164" x2="664" y2="164" stroke="#6E6B64" stroke-width="1.1" stroke-dasharray="3 3"/>
             <text x="610" y="114" text-anchor="middle" fill="#111110" font-family="'IBM Plex Mono', monospace" font-size="9.5">HTTP/2 :9876</text>
             <text x="610" y="180" text-anchor="middle" fill="#6E6B64" font-family="'IBM Plex Mono', monospace" font-size="9.5">Mesh :9877</text>
 
-            <!-- Node 3: Central Hub & DistributedCluster -->
             <rect x="666" y="64" width="234" height="156" fill="#FAF9F6" stroke="#111110" stroke-width="1.2"/>
             <text x="682" y="88" fill="#6E6B64" font-family="'IBM Plex Mono', monospace" font-size="10">03 FLEET HUB &amp; ACTOR MESH</text>
             <text x="682" y="110" fill="#111110" font-family="'Plus Jakarta Sans', sans-serif" font-size="13.5" font-weight="700">Central Hub + Singleflight</text>
@@ -392,12 +389,10 @@
             <text x="682" y="182" fill="#3A3834" font-family="'IBM Plex Mono', monospace" font-size="10.5">Write Token (CI Runners)</text>
             <text x="682" y="202" fill="#3A3834" font-family="'IBM Plex Mono', monospace" font-size="10.5">Read Token (Dev Laptops)</text>
 
-            <!-- Connector 3 -> 4 -->
             <line x1="900" y1="142" x2="964" y2="142" stroke="#111110" stroke-width="1.2"/>
             <polygon points="964,142 957,138 957,146" fill="#111110"/>
             <text x="932" y="131" text-anchor="middle" fill="#6E6B64" font-family="'IBM Plex Mono', monospace" font-size="9.5">--l3-dir</text>
 
-            <!-- Node 4: L3 Archive -->
             <rect x="966" y="64" width="150" height="156" fill="#FAF9F6" stroke="#111110" stroke-width="1.2"/>
             <text x="980" y="88" fill="#6E6B64" font-family="'IBM Plex Mono', monospace" font-size="10">04 L3 BACKING</text>
             <text x="980" y="110" fill="#111110" font-family="'Plus Jakarta Sans', sans-serif" font-size="13.5" font-weight="700">NAS / S3 Tier</text>
@@ -408,7 +403,6 @@
           </svg>
         </div>
 
-        <!-- Asymmetric Technical Monograph Index + Un-chromed Source Listing -->
         <div class="monograph-grid">
           <div class="chapter-list" role="tablist" aria-label="Subsystem chapters">
             <button type="button" class="chapter-item active" data-arch="0">
@@ -456,11 +450,11 @@
       </div>
     </section>
 
-    <!-- CHAPTER IV: CI Fleet Economics Worksheet & Production Rollout -->
+    <!-- CHAPTER IV: CI Fleet Economics Worksheet -->
     <section class="paper-section section-top-rule" id="economics">
       <div class="frame">
         <div class="editorial-header">
-          <div class="index-mark-ink">FIG. 05 - CI RUNNER CAPACITY WORKSHEET</div>
+          <div class="index-mark-ink">FIG. 04 - CI RUNNER CAPACITY WORKSHEET</div>
           <div class="editorial-header-grid">
             <h2 data-en="Fewer physical Macs. Zero CI queue backlog." data-ko="더 적은 물리 Mac 장비로, 피크 타임 대기열을 완전히 제거합니다.">Fewer physical Macs. Zero CI queue backlog.</h2>
             <p data-en="Adjust your daily clean-build volume and per-host concurrency slot count to compute empirical compute-hour savings and required Apple Silicon fleet size." data-ko="일일 클린 빌드 횟수와 단일 Mac Runner당 동시 슬롯 수를 조정하여 실제 실측 비율에 기반한 일일 절감 시간과 필요 장비 대수를 산출해 보세요.">
@@ -547,7 +541,7 @@
     <section class="paper-section section-top-rule" id="rollout">
       <div class="frame">
         <div class="editorial-header">
-          <div class="index-mark-ink">FIG. 06 - PRODUCTION ROLLOUT MANUAL</div>
+          <div class="index-mark-ink">FIG. 05 - PRODUCTION ROLLOUT MANUAL</div>
           <div class="editorial-header-grid">
             <h2 data-en="Three self-contained binaries. From laptop to air-gapped CI fleet." data-ko="3개의 독립 실행 바이너리로 노트북부터 사내 멀티 Runner 팜까지.">Three self-contained binaries. From laptop to air-gapped CI fleet.</h2>
             <p data-en="hyperbuild, hyperbuild-actool, and hyperbuild-ibtool link only macOS system libraries. Deploy locally in seconds or enforce separated Read/Write RBAC tokens across enterprise runner clusters." data-ko="hyperbuild, hyperbuild-actool, hyperbuild-ibtool은 외부 런타임 의존성 없이 macOS 기본 시스템 프레임워크만 링크합니다. 로컬 즉시 실행부터 사내 RBAC 토큰 분리 및 L3 NAS 티어링까지 그대로 적용하세요.">
@@ -593,8 +587,8 @@
           <a href="https://github.com/Froloth/homebrew-tap">Homebrew Tap</a>
           <a href="https://github.com/Froloth">Froloth</a>
         </div>
-        <p data-en="Apache License 2.0. Apple, Xcode, Swift, and macOS are trademarks of Apple Inc. Independent engineering project, not affiliated with Apple Inc." data-ko="Apache License 2.0. Apple, Xcode, Swift, macOS는 Apple Inc.의 상표이며 본 오픈소스 프로젝트는 Apple Inc.와 무관합니다.">
-          Apache License 2.0. Apple, Xcode, Swift, and macOS are trademarks of Apple Inc. Independent engineering project, not affiliated with Apple Inc.
+        <p data-en="GNU General Public License v3.0 (GPL-3.0). Apple, Xcode, Swift, and macOS are trademarks of Apple Inc. Independent engineering project, not affiliated with Apple Inc." data-ko="GNU General Public License v3.0 (GPL-3.0). Apple, Xcode, Swift, macOS는 Apple Inc.의 상표이며 본 오픈소스 프로젝트는 Apple Inc.와 무관합니다.">
+          GNU General Public License v3.0 (GPL-3.0). Apple, Xcode, Swift, and macOS are trademarks of Apple Inc. Independent engineering project, not affiliated with Apple Inc.
         </p>
       </div>
     </div>

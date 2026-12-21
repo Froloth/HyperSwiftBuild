@@ -2,7 +2,13 @@
 set -euo pipefail
 
 REPO="Froloth/HyperSwiftBuild"
-INSTALL_DIR="${HYPERBUILD_INSTALL_DIR:-/usr/local/bin}"
+if [[ -n "${HYPERBUILD_INSTALL_DIR:-}" ]]; then
+  INSTALL_DIR="$HYPERBUILD_INSTALL_DIR"
+elif [[ -d "/opt/homebrew/bin" && -w "/opt/homebrew/bin" ]]; then
+  INSTALL_DIR="/opt/homebrew/bin"
+else
+  INSTALL_DIR="/usr/local/bin"
+fi
 VERSION="${HYPERBUILD_VERSION:-latest}"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then

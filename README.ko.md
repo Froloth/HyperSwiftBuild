@@ -1,0 +1,138 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" width="108" height="108" alt="HyperSwiftBuild 로고">
+
+# HyperSwiftBuild
+
+### 프로젝트 수정 0줄로 Xcode 클린 빌드 시간을 60-73% 단축하고, 단일 Mac당 동시 CI 빌드 처리량을 4.86배로 끌어올리세요.
+
+Xcode 내장 **LLVM Content-Addressable Storage (`libToolchainCASPlugin.dylib`)**, **APFS 제로카피 `clonefile(2)`**, 그리고 **`swift-distributed-actors`** Singleflight 분산 액터 오케스트레이션 위에 구축된 순수 Swift 6 차세대 빌드 가속 엔진입니다.
+
+[English](README.md) · **한국어**
+
+[![Latest release](https://img.shields.io/github/v/release/Froloth/HyperSwiftBuild?style=flat-square&label=release&color=FF5A26)](https://github.com/Froloth/HyperSwiftBuild/releases/latest)
+[![macOS 15+](https://img.shields.io/badge/macOS-15%2B-1A1D24?style=flat-square&logo=apple)](#설치-방법)
+[![Xcode 26+](https://img.shields.io/badge/Xcode-26%2B%20%7C%2027-1A1D24?style=flat-square&logo=xcode)](#아키텍처)
+[![Swift 6](https://img.shields.io/badge/Swift-6.1%2B-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-2EE59D?style=flat-square)](LICENSE)
+
+**[공식 웹사이트](https://froloth.github.io/HyperSwiftBuild/)** · **[실측 벤치마크](#검증된-클린-빌드-실측-벤치마크)** · **[설치 방법](#설치-방법)** · **[원격 Hub 및 CI 연동](#별도-네트워크-원격-ci-runner-및-로컬-개발자-연동)** · **[아키텍처](#아키텍처)** · **[릴리스 다운로드](https://github.com/Froloth/HyperSwiftBuild/releases)**
+
+<br>
+
+<img src="docs/assets/benchmark-hero.svg" width="900" alt="HyperSwiftBuild 클린 빌드 실측 차트: 순정 143.16초 대비 원격 Hub 56.82초(-60.3%), 로컬 L1 CAS 49.58초(-65.4%), 3중 동시 빌드 건당 29.46초(4.86배 처리량)">
+
+</div>
+
+<br>
+
+## 왜 HyperSwiftBuild인가?
+
+대규모 iOS/macOS 프로젝트를 운영하는 팀은 늘 가혹한 양자택일에 놓여 있었습니다. 매번 3-15분씩 걸리는 `xcodebuild` 클린 빌드와 Unified Memory 스와핑으로 신음하는 고비용 Mac CI 팜을 감수하거나, 수개월에서 1년 이상을 투입해 `.xcodeproj`, Tuist, CocoaPods, 에셋 카탈로그 파이프라인을 Bazel로 전면 재작성하는 길이었습니다.
+
+**HyperSwiftBuild는 제3의 해법을 제시합니다.** 최신 Xcode 툴체인 내부의 `swift-driver`, `clang`, 그리고 `libToolchainCASPlugin.dylib`가 사용하는 서브파일 단위의 **LLVM CAS gRPC 프로토콜**을 순수 Swift 6로 구현하고, 머신/경로 독립적 Prefix Mapping 정규화, 단일 스레드 병목인 `actool`(`Assets.car`) 분산 CAS 캐싱(`ASSETCATALOG_EXEC`), `swift-distributed-actors` 기반 동시 중복 컴파일 원천 차단(Singleflight), 그리고 호스트 전역 CPU/메모리/발열 거버너를 하나로 통합했습니다.
+
+**`BUILD` 파일 작성도, `.xcodeproj` 수정도 필요 없습니다. 기존 `xcodebuild` 명령 앞에 `hyperbuild build --` 만 붙이면 즉시 작동합니다.**
+
+---
+
+## 검증된 클린 빌드 실측 벤치마크
+
+아래 모든 수치는 증분 빌드가 아니라 매 측정 직전 `rm -rf DerivedData`로 모든 중간 산출물과 로컬 컴파일 캐시를 **100% 완전 초기화한 클린 빌드** 기준입니다 (18코어 Apple Silicon Mac, Xcode 27.3 / Swift 6.4.4 실측).
+
+### 1. 대규모 엔터프라이즈 iOS 워크스페이스 (71개 서브프로젝트, 19,954개 Swift 및 Objective-C 소스 파일)
+
+| 클린 빌드 측정 시나리오 (매 실행 전 `DerivedData` 완전 삭제) | 벽시계 소요 시간 | 순정 대비 비율 (단축률) | 실측 캐시 적중률 및 텔레메트리 |
+| --- | :---: | :---: | --- |
+| **1. 순정 `xcodebuild` 클린 빌드 (Baseline)** | **143.16초** | `100.0%` (기준) | 전체 Swift/Obj-C 모듈 및 에셋 카탈로그 풀 컴파일 |
+| **2. 별도 네트워크 노드 (`TCP` 원격 Hub `read-only` 풀, 로컬 캐시 `0 B`)** | **56.82초** | **39.7% (-60.3%, 2.52배 가속)** | **5,148 / 5,148 (100.0%)** 적중, TCP HTTP/2로 `1.40 GB`(9,537 오브젝트) 복원 |
+| **3. 로컬 개발자 클린 빌드 (로컬 L1 NVMe 제로카피 CAS)** | **49.58초** | **34.6% (-65.4%, 2.89배 가속)** | **5,148 / 5,148 (100.0%)** 적중, APFS `clonefile(2)` 즉시 스테이징 |
+| **4. 단일 Mac 3중 동시 클린 빌드 (멀티테넌트 Runner 밀도)** | **3건 합산 88.38초** (1건당 실효 **29.46초**) | 순정 3회 순차(`429.48초`) 대비 **20.6% (4.86배 처리량)** | `HostResourceGovernor`가 `-jobs 14 / 9 / 6` 동적 배분, 총 `6.66 GB` 서빙, 스왑 0건 |
+
+#### 빌드 단계별 누적 CPU 시간 단축 (`xcodebuild -showBuildTimingSummary` 실측)
+
+| 빌드 단계 (Build Phase) | 태스크 수 | 순정 클린 빌드 | **HyperSwiftBuild 클린 빌드** | 제거된 CPU 연산량 |
+| --- | :---: | :---: | :---: | :---: |
+| `SwiftCompile` | 864 | 582.29초 | **11.45초** | **-98.0% (50.8배 가속)** |
+| `CompileC` (Obj-C / C / C++) | 1,099 | 424.16초 | **5.24초** | **-98.8% (80.9배 가속)** |
+| `CompileAssetCatalogVariant` (`actool`) | 2 | 82.49초 | **1.12초** | **-98.6% (73.6배 가속)** |
+| `SwiftEmitModule` | 70 | 55.03초 | **0.81초** | **-98.5% (67.9배 가속)** |
+| `CompileStoryboard` | 11 | 24.11초 | **3.58초** | **-85.2% (6.7배 가속)** |
+
+### 2. 프로젝트 형태별 교차 검증
+
+* **iOS + watchOS 멀티타겟 `.xcodeproj` (서로 다른 체크아웃 경로 A -> B 교차 클린 빌드)**: 순정 `12.84초` -> 콜드 캐시 첫 빌드 `8.98초 (-30.1%)` -> 타 경로 클린 빌드 **`3.48초 (-72.9%, 310/310 = 100.0% 적중)`**, APFS 워크스페이스 복제 **`2.33 ms`**
+* **macOS 멀티패키지 `.xcworkspace` (4개 로컬 SwiftPM 패키지, 15개 스킴)**: 순정 `14.69초` -> 클린 빌드 **`7.76초 (-47.2%, 342/342 = 100.0% 적중)`**
+
+---
+
+## 설치 방법
+
+HyperSwiftBuild는 외부 동적 프레임워크 의존성이 없는 **2개의 독립 실행형 바이너리(`hyperbuild`, `hyperbuild-actool`)** 로 배포됩니다.
+
+### Homebrew 설치 (권장)
+
+```bash
+brew tap froloth/tap
+brew install froloth/tap/hyperbuild
+```
+
+### 원클릭 cURL 설치
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Froloth/HyperSwiftBuild/main/scripts/install.sh | bash
+```
+
+---
+
+## 빠른 시작 및 별도 네트워크 원격 CI Runner 연동
+
+### 1. 로컬 단독 가속 (오프라인 / Zero-Config)
+
+```bash
+hyperbuild build -- \
+  -workspace MyApp.xcworkspace \
+  -scheme MyApp \
+  -destination "generic/platform=iOS Simulator" \
+  build
+```
+
+### 2. 중앙 원격 캐시 허브 + 원격 Runner + 로컬 개발자 하이브리드 구성
+
+```bash
+# [중앙 허브 서버] TCP 9876(gRPC CAS) 및 9877(분산 액터 클러스터) 바인딩
+hyperbuild daemon --storage /var/lib/hyperbuild/cas-store --tcp-bind 0.0.0.0:9876 --cluster-bind 0.0.0.0:9877
+
+# [원격 CI Runner] read-write 모드로 캐시 소비 및 신규 산출물 업로드
+rm -rf /private/tmp/hb-dd/MyApp
+hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-write -- \
+  -workspace MyApp.xcworkspace -scheme MyApp -derivedDataPath /private/tmp/hb-dd/MyApp build
+
+# [로컬 개발자 Mac] read-only 모드로 중앙 캐시 오염 위험 없이 고속 다운로드만 수행
+hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-only -- \
+  -workspace MyApp.xcworkspace -scheme MyApp build
+```
+
+---
+
+## 아키텍처
+
+* **`HyperCASProtocol`**: Xcode `CASDBService` 및 `KeyValueDB` gRPC 와이어 프로토콜 코덱
+* **`HyperStorageEngine`**: 하드웨어 가속 SHA-256 CAS + APFS `clonefile(2)` 제로카피 스테이징 + `NIOHTTP2` WAN 클라이언트
+* **`HyperDistributedMesh`**: `swift-distributed-actors` 기반 Singleflight `ActionCoordinator` (동시 중복 컴파일 제거)
+* **`HyperHostGovernor`**: Apple Silicon P/E 코어, 가용 메모리(`host_statistics64`), 발열(`thermalState`) 기반 멀티테넌트 `-jobs` 동적 거버너 및 `APFSWorkspaceCloner`
+* **`HyperActoolShim`**: `ASSETCATALOG_EXEC` 연동 에셋 카탈로그(`Assets.car`) 분산 CAS 캐시 심
+
+---
+
+## Contributors
+
+<!-- CONTRIBUTORS:START -->
+<table>
+<tr><td align="center"><a href="https://github.com/bbdyno" title="bbdyno"><img src="https://github.com/bbdyno.png?size=128" width="64" height="64" alt="bbdyno"><br><sub><b>bbdyno</b></sub></a></td></tr>
+</table>
+<!-- CONTRIBUTORS:END -->
+
+## License
+
+[Apache License, Version 2.0](LICENSE) 라이선스 하에 배포됩니다.

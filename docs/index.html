@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HyperSwiftBuild - Distributed LLVM CAS &amp; Multi-Tenant Xcode Build Engine</title>
+  <meta name="description" content="Cut clean Xcode builds by 60-73% and run 4.86x more concurrent CI builds per Mac with zero project migration. Powered by Xcode LLVM CAS, APFS clonefile(2), and swift-distributed-actors.">
+  <meta property="og:title" content="HyperSwiftBuild - 60-73% Faster Clean Xcode Builds">
+  <meta property="og:description" content="Drop-in distributed LLVM CAS &amp; Asset Catalog caching engine for Xcode. 5,148/5,148 (100%) cache hit rate and 4.86x Runner throughput.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://froloth.github.io/HyperSwiftBuild/">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Subtle optical film grain -->
+  <svg class="grain-overlay" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch"/>
+    </filter>
+    <rect width="100%" height="100%" filter="url(#grain)"/>
+  </svg>
+
+  <!-- Navigation -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#" class="brand">
+        <img src="assets/logo.svg" alt="HyperSwiftBuild">
+        <span class="brand-name">HyperSwiftBuild</span>
+        <span class="brand-tag">v0.1.0</span>
+      </a>
+
+      <nav class="nav-links">
+        <a href="#benchmarks" data-en="Benchmarks" data-ko="실측 벤치마크">Benchmarks</a>
+        <a href="#calculator" data-en="Runner Sizer" data-ko="Runner 절감 계산기">Runner Sizer</a>
+        <a href="#architecture" data-en="Architecture" data-ko="아키텍처">Architecture</a>
+        <a href="#deploy" data-en="Deploy" data-ko="배포 가이드">Deploy</a>
+      </nav>
+
+      <div class="nav-actions">
+        <div class="lang-toggle" role="group" aria-label="Language selector">
+          <button type="button" class="lang-btn active" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-lang="ko">KO</button>
+        </div>
+        <a class="btn-gh" href="https://github.com/Froloth/HyperSwiftBuild" target="_blank" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 005.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.63 7.63 0 014 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">
+            <span class="status-dot"></span>
+            <span data-en="LLVM CAS v1 + APFS Zero-Copy + Distributed Actors" data-ko="LLVM CAS v1 + APFS 제로카피 + 분산 액터 메시">LLVM CAS v1 + APFS Zero-Copy + Distributed Actors</span>
+          </div>
+
+          <h1>
+            <span data-en="Xcode clean builds, stripped of " data-ko="중복 연산을 완전히 도려낸 ">Xcode clean builds, stripped of </span>
+            <span class="accent-word" data-en="65% wall-clock time." data-ko="초고속 Xcode 빌드.">65% wall-clock time.</span>
+          </h1>
+
+          <p class="hero-lead" data-en="Drop-in distributed compilation and Asset Catalog caching for any .xcodeproj, .xcworkspace, Tuist, or SwiftPM codebase. Zero project migration. 4.86x higher concurrent CI throughput per Mac." data-ko="기존 .xcodeproj, .xcworkspace, Tuist, SwiftPM 프로젝트 파일을 단 한 줄도 수정하지 않고 클린 빌드 시간을 60-73% 단축하며, 단일 Mac Runner의 동시 빌드 처리량을 4.86배로 증폭시킵니다.">
+            Drop-in distributed compilation and Asset Catalog caching for any .xcodeproj, .xcworkspace, Tuist, or SwiftPM codebase. Zero project migration. 4.86x higher concurrent CI throughput per Mac.
+          </p>
+
+          <div class="install-box">
+            <div class="install-tabs">
+              <div class="install-tab-group">
+                <button type="button" class="install-tab active" data-install="brew">Homebrew</button>
+                <button type="button" class="install-tab" data-install="curl">cURL</button>
+                <button type="button" class="install-tab" data-install="source">SwiftPM</button>
+              </div>
+              <button type="button" class="copy-btn" id="hero-copy-btn" data-en="Copy" data-ko="복사">Copy</button>
+            </div>
+            <div class="install-cmd-row">
+              <span class="prompt">$</span><span id="hero-install-cmd">brew tap froloth/tap &amp;&amp; brew install froloth/tap/hyperbuild</span>
+            </div>
+          </div>
+
+          <div class="hero-cta-row">
+            <a class="btn-primary" href="https://github.com/Froloth/HyperSwiftBuild/releases/latest" target="_blank" rel="noopener">
+              <span data-en="Download macOS arm64 Release" data-ko="macOS arm64 바이너리 다운로드">Download macOS arm64 Release</span>
+            </a>
+            <a class="btn-secondary" href="#benchmarks">
+              <span data-en="Inspect Clean-Build Telemetry" data-ko="클린 빌드 실측 데이터 보기">Inspect Clean-Build Telemetry</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Live Animated Chronometer Console -->
+        <div class="chronometer-card" aria-label="Clean build race chronometer">
+          <div class="chrono-header">
+            <div class="chrono-title">
+              <span class="status-dot"></span>
+              <span data-en="CLEAN BUILD CHRONOMETER (rm -rf DerivedData)" data-ko="완전 클린 빌드 실측 레이스 (rm -rf DerivedData)">CLEAN BUILD CHRONOMETER (rm -rf DerivedData)</span>
+            </div>
+            <button type="button" class="replay-btn" id="replay-race-btn" data-en="Replay Race" data-ko="레이스 재생">Replay Race</button>
+          </div>
+
+          <div class="chrono-meta">
+            <span data-en="Target: 71 Subprojects / 19,954 Swift &amp; Obj-C Files" data-ko="대상: 71개 서브프로젝트 / 19,954개 Swift 및 Obj-C 파일">Target: 71 Subprojects / 19,954 Swift &amp; Obj-C Files</span>
+            <span>Xcode 27.3 / 18-Core M-Series</span>
+          </div>
+
+          <div class="race-lanes">
+            <div class="race-lane">
+              <div class="lane-top">
+                <div>
+                  <span class="lane-name muted">Vanilla xcodebuild</span>
+                  <span class="lane-sub" data-en="Clean baseline" data-ko="순정 클린 빌드">Clean baseline</span>
+                </div>
+                <span class="lane-time tabular" id="time-vanilla">143.16s</span>
+              </div>
+              <div class="track">
+                <div class="bar baseline" id="bar-vanilla" style="width: 100%">100%</div>
+              </div>
+            </div>
+
+            <div class="race-lane">
+              <div class="lane-top">
+                <div>
+                  <span class="lane-name" data-en="HyperSwiftBuild (Remote Hub TCP)" data-ko="HyperSwiftBuild (원격 Hub TCP 풀)">HyperSwiftBuild (Remote Hub TCP)</span>
+                  <span class="lane-sub" data-en="0 B local cache, 1.40 GB pull" data-ko="로컬 캐시 0 B, 1.40 GB 수신">0 B local cache, 1.40 GB pull</span>
+                </div>
+                <span class="lane-time tabular" id="time-remote" style="color: #ff7847">56.82s</span>
+              </div>
+              <div class="track">
+                <div class="bar tungsten" id="bar-remote" style="width: 39.7%">-60.3%</div>
+              </div>
+            </div>
+
+            <div class="race-lane">
+              <div class="lane-top">
+                <div>
+                  <span class="lane-name" data-en="HyperSwiftBuild (Local L1 NVMe)" data-ko="HyperSwiftBuild (로컬 L1 NVMe)">HyperSwiftBuild (Local L1 NVMe)</span>
+                  <span class="lane-sub" data-en="APFS clonefile(2) zero-copy" data-ko="APFS clonefile(2) 제로카피">APFS clonefile(2) zero-copy</span>
+                </div>
+                <span class="lane-time tabular" id="time-local" style="color: #ff7847">49.58s</span>
+              </div>
+              <div class="track">
+                <div class="bar tungsten" id="bar-local" style="width: 34.6%">-65.4%</div>
+              </div>
+            </div>
+
+            <div class="race-lane">
+              <div class="lane-top">
+                <div>
+                  <span class="lane-name" style="color: #27e89f" data-en="3x Multi-Tenant Concurrent Runner" data-ko="단일 기기 3중 동시 클린 빌드">3x Multi-Tenant Concurrent Runner</span>
+                  <span class="lane-sub" data-en="88.38s for 3 full clean builds" data-ko="3건 동시 완주 88.38s (건당 실효)">88.38s for 3 full clean builds</span>
+                </div>
+                <span class="lane-time tabular" id="time-multi" style="color: #27e89f">29.46s</span>
+              </div>
+              <div class="track">
+                <div class="bar emerald" id="bar-multi" style="width: 20.6%">4.86x</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="chrono-footer">
+            <div class="chrono-stat">
+              <div class="chrono-stat-label" data-en="Action Cache Hit" data-ko="액션 캐시 적중률">Action Cache Hit</div>
+              <div class="chrono-stat-val tungsten tabular">5,148 / 5,148</div>
+            </div>
+            <div class="chrono-stat">
+              <div class="chrono-stat-label" data-en="Runner Throughput" data-ko="단일 기기 처리량">Runner Throughput</div>
+              <div class="chrono-stat-val emerald tabular">4.86x</div>
+            </div>
+            <div class="chrono-stat">
+              <div class="chrono-stat-label" data-en="APFS Workspace Clone" data-ko="APFS 워크스페이스 복제">APFS Workspace Clone</div>
+              <div class="chrono-stat-val tabular">2.33 ms</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Phase Breakdown & Interactive CI Fleet Sizer -->
+    <section class="section" id="benchmarks">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-index">01 / EMPIRICAL INSTRUMENTATION</span>
+          <h2 data-en="Every bottleneck measured. Even single-threaded actool." data-ko="컴파일러부터 단일 스레드 actool까지, 모든 임계 경로를 제거합니다.">Every bottleneck measured. Even single-threaded actool.</h2>
+          <p data-en="Once Swift and Clang hit 100% in LLVM CAS, asset catalog compilation (82.5s single-threaded) dominates wall-clock time. HyperSwiftBuild caches both compiler DAGs and Assets.car outputs in one unified store." data-ko="Swift와 Clang 컴파일을 98% 이상 캐시로 제거하면 단일 스레드 에셋 카탈로그 컴파일(82.5초)이 새로운 병목이 됩니다. HyperSwiftBuild는 컴파일러 DAG와 actool 산출물을 단일 CAS 스토어로 통합 캐싱합니다.">
+            Once Swift and Clang hit 100% in LLVM CAS, asset catalog compilation (82.5s single-threaded) dominates wall-clock time. HyperSwiftBuild caches both compiler DAGs and Assets.car outputs in one unified store.
+          </p>
+        </div>
+
+        <div class="phase-grid">
+          <!-- Left: xcodebuild -showBuildTimingSummary collapse -->
+          <div class="panel">
+            <div class="panel-head">
+              <span class="panel-title">xcodebuild -showBuildTimingSummary (CPU Time)</span>
+              <span class="panel-badge">100.0% Cache Hit</span>
+            </div>
+
+            <div class="phase-row">
+              <div class="phase-meta">
+                <span><span class="phase-name">SwiftCompile</span> <span class="phase-tasks">(864 tasks)</span></span>
+                <span class="phase-delta tabular">-98.0% (50.8x)</span>
+              </div>
+              <div class="dual-bar-wrap">
+                <div class="mini-bar-line">
+                  <span>Vanilla</span>
+                  <div class="mini-track"><div class="mini-fill-before" style="width: 100%"></div></div>
+                  <span class="tabular">582.29s</span>
+                </div>
+                <div class="mini-bar-line">
+                  <span style="color: #ff7847">Hyper</span>
+                  <div class="mini-track"><div class="mini-fill-after" style="width: 1.97%"></div></div>
+                  <span class="tabular" style="color: #eef2f8">11.45s</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="phase-row">
+              <div class="phase-meta">
+                <span><span class="phase-name">CompileC</span> <span class="phase-tasks">(1,099 Obj-C / C++ tasks)</span></span>
+                <span class="phase-delta tabular">-98.8% (80.9x)</span>
+              </div>
+              <div class="dual-bar-wrap">
+                <div class="mini-bar-line">
+                  <span>Vanilla</span>
+                  <div class="mini-track"><div class="mini-fill-before" style="width: 72.8%"></div></div>
+                  <span class="tabular">424.16s</span>
+                </div>
+                <div class="mini-bar-line">
+                  <span style="color: #ff7847">Hyper</span>
+                  <div class="mini-track"><div class="mini-fill-after" style="width: 0.9%"></div></div>
+                  <span class="tabular" style="color: #eef2f8">5.24s</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="phase-row">
+              <div class="phase-meta">
+                <span><span class="phase-name">CompileAssetCatalogVariant</span> <span class="phase-tasks">(hyperbuild-actool)</span></span>
+                <span class="phase-delta tabular">-98.6% (73.6x)</span>
+              </div>
+              <div class="dual-bar-wrap">
+                <div class="mini-bar-line">
+                  <span>Vanilla</span>
+                  <div class="mini-track"><div class="mini-fill-before" style="width: 14.2%"></div></div>
+                  <span class="tabular">82.49s</span>
+                </div>
+                <div class="mini-bar-line">
+                  <span style="color: #ff7847">Hyper</span>
+                  <div class="mini-track"><div class="mini-fill-after" style="width: 0.4%"></div></div>
+                  <span class="tabular" style="color: #eef2f8">1.12s</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="phase-row">
+              <div class="phase-meta">
+                <span><span class="phase-name">SwiftEmitModule</span> <span class="phase-tasks">(70 modules)</span></span>
+                <span class="phase-delta tabular">-98.5% (67.9x)</span>
+              </div>
+              <div class="dual-bar-wrap">
+                <div class="mini-bar-line">
+                  <span>Vanilla</span>
+                  <div class="mini-track"><div class="mini-fill-before" style="width: 9.5%"></div></div>
+                  <span class="tabular">55.03s</span>
+                </div>
+                <div class="mini-bar-line">
+                  <span style="color: #ff7847">Hyper</span>
+                  <div class="mini-track"><div class="mini-fill-after" style="width: 0.4%"></div></div>
+                  <span class="tabular" style="color: #eef2f8">0.81s</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="phase-row">
+              <div class="phase-meta">
+                <span><span class="phase-name">CompileStoryboard</span> <span class="phase-tasks">(11 tasks)</span></span>
+                <span class="phase-delta tabular">-85.2% (6.7x)</span>
+              </div>
+              <div class="dual-bar-wrap">
+                <div class="mini-bar-line">
+                  <span>Vanilla</span>
+                  <div class="mini-track"><div class="mini-fill-before" style="width: 4.2%"></div></div>
+                  <span class="tabular">24.11s</span>
+                </div>
+                <div class="mini-bar-line">
+                  <span style="color: #ff7847">Hyper</span>
+                  <div class="mini-track"><div class="mini-fill-after" style="width: 0.62%"></div></div>
+                  <span class="tabular" style="color: #eef2f8">3.58s</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Interactive CI Runner Fleet Calculator -->
+          <div class="panel calc-layout" id="calculator">
+            <div>
+              <div class="panel-head">
+                <span class="panel-title" data-en="CI Runner Fleet &amp; Density Sizer" data-ko="CI Runner 기기 절감 및 동시성 시뮬레이터">CI Runner Fleet &amp; Density Sizer</span>
+                <span class="panel-badge" data-en="Interactive" data-ko="실시간 계산">Interactive</span>
+              </div>
+
+              <div class="workload-pills">
+                <button type="button" class="workload-pill active" data-workload="enterprise">
+                  <strong data-en="Enterprise Workspace" data-ko="대형 워크스페이스">Enterprise Workspace</strong>
+                  <span>71 projs / 143.2s -> 49.6s</span>
+                </button>
+                <button type="button" class="workload-pill" data-workload="multiplatform">
+                  <strong data-en="iOS + watchOS App" data-ko="iOS + watchOS 앱">iOS + watchOS App</strong>
+                  <span>Cross-path / 12.8s -> 3.5s</span>
+                </button>
+                <button type="button" class="workload-pill" data-workload="swiftpm">
+                  <strong data-en="SwiftPM Workspace" data-ko="SwiftPM 멀티패키지">SwiftPM Workspace</strong>
+                  <span>15 schemes / 14.7s -> 7.8s</span>
+                </button>
+              </div>
+
+              <div class="slider-group">
+                <div class="slider-label">
+                  <span data-en="Daily CI Clean Builds" data-ko="일일 CI 클린 빌드 횟수">Daily CI Clean Builds</span>
+                  <strong class="tabular" id="builds-val">400</strong>
+                </div>
+                <input type="range" id="builds-slider" min="40" max="2000" step="20" value="400">
+              </div>
+
+              <div class="slider-group">
+                <div class="slider-label">
+                  <span data-en="Concurrent Builds per Mac Runner" data-ko="단일 Mac Runner당 동시 빌드 슬롯">Concurrent Builds per Mac Runner</span>
+                  <strong class="tabular" id="slots-val">3x</strong>
+                </div>
+                <input type="range" id="slots-slider" min="1" max="4" step="1" value="3">
+              </div>
+            </div>
+
+            <div class="calc-results">
+              <div class="calc-metric">
+                <div class="calc-metric-title" data-en="Effective Build Time" data-ko="슬롯당 실효 빌드 시간">Effective Build Time</div>
+                <div class="calc-metric-num highlight tabular" id="calc-eff-time">29.46s</div>
+                <div class="calc-metric-sub tabular" id="calc-eff-sub">vs 143.16s baseline (-79.4%)</div>
+              </div>
+
+              <div class="calc-metric">
+                <div class="calc-metric-title" data-en="Compute Hours Saved / Day" data-ko="일일 절감 빌드 시간">Compute Hours Saved / Day</div>
+                <div class="calc-metric-num tabular" id="calc-hours">12.6h</div>
+                <div class="calc-metric-sub" data-en="Wall-clock CI queue time eliminated" data-ko="대기열 및 머신 점유 시간 절감">Wall-clock CI queue time eliminated</div>
+              </div>
+
+              <div class="calc-metric">
+                <div class="calc-metric-title" data-en="Mac Fleet Required" data-ko="필요 Mac Runner 대수">Mac Fleet Required</div>
+                <div class="calc-metric-num highlight tabular" id="calc-fleet">3 -> 1 Macs</div>
+                <div class="calc-metric-sub" data-en="Peak 8h CI window at 75% load" data-ko="8시간 피크 타임 75% 부하 기준">Peak 8h CI window at 75% load</div>
+              </div>
+
+              <div class="calc-metric">
+                <div class="calc-metric-title" data-en="HostGovernor Budget" data-ko="HostGovernor 코어 할당">HostGovernor Budget</div>
+                <div class="calc-metric-num tabular" id="calc-jobs">-jobs 6</div>
+                <div class="calc-metric-sub" id="calc-hit-sub">Per slot on 18-core host (5,148 / 5,148)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4-Layer Architecture Inspector -->
+    <section class="section" id="architecture">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-index">02 / FOUR-LAYER ARCHITECTURE</span>
+          <h2 data-en="Engineered at the compiler wire level." data-ko="컴파일러 와이어 프로토콜 수준에서 설계된 4계층 엔진.">Engineered at the compiler wire level.</h2>
+          <p data-en="Select any layer below to inspect how HyperSwiftBuild bridges Xcode's internal C/gRPC hooks with distributed Swift actors and Darwin kernel primitives." data-ko="각 계층을 클릭하여 Xcode 내부 gRPC 프로토콜, 분산 액터 Singleflight 코디네이터, APFS 커널 제로카피, 멀티테넌트 거버너의 실제 구현을 확인하세요.">
+            Select any layer below to inspect how HyperSwiftBuild bridges Xcode's internal C/gRPC hooks with distributed Swift actors and Darwin kernel primitives.
+          </p>
+        </div>
+
+        <div class="arch-layout">
+          <div class="arch-nodes">
+            <button type="button" class="arch-node active">
+              <div class="arch-node-top">
+                <span class="arch-layer-tag">LAYER 01 / PROTOCOL &amp; PREFIX MAP</span>
+                <span class="arch-latency">&lt; 0.08 ms lookup</span>
+              </div>
+              <h3 data-en="Native LLVM CAS &amp; KeyValueDB gRPC" data-ko="네이티브 LLVM CAS 및 경로 정규화">Native LLVM CAS &amp; KeyValueDB gRPC</h3>
+              <p data-en="Implements Xcode's 6 compilation_cache_service RPCs plus realpath-aware /tmp symlink canonicalization across hosts." data-ko="Xcode의 6대 compilation_cache_service RPC와 심볼릭 링크 realpath 정규화로 머신 간 100% 동일한 캐시 키를 보장합니다.">Implements Xcode's 6 compilation_cache_service RPCs plus realpath-aware /tmp symlink canonicalization across hosts.</p>
+            </button>
+
+            <button type="button" class="arch-node">
+              <div class="arch-node-top">
+                <span class="arch-layer-tag">LAYER 02 / DISTRIBUTED MESH</span>
+                <span class="arch-latency">0% duplicate compile</span>
+              </div>
+              <h3 data-en="swift-distributed-actors Singleflight" data-ko="swift-distributed-actors Singleflight 메시">swift-distributed-actors Singleflight</h3>
+              <p data-en="Distributed ActionCoordinator coalesces simultaneous identical module builds across runners with automatic stale-lease recovery." data-ko="분산 액터 코디네이터가 여러 Runner에서 동시에 요청된 동일 모듈 빌드를 단 1회 컴파일로 병합하고 즉시 공유합니다.">Distributed ActionCoordinator coalesces simultaneous identical module builds across runners with automatic stale-lease recovery.</p>
+            </button>
+
+            <button type="button" class="arch-node">
+              <div class="arch-node-top">
+                <span class="arch-layer-tag">LAYER 03 / RESOURCE &amp; STAT CAS</span>
+                <span class="arch-latency">82.5s -&gt; 1.1s</span>
+              </div>
+              <h3 data-en="Distributed Asset Catalog &amp; SDKStatCache" data-ko="분산 에셋 카탈로그(Assets.car) 및 Stat 캐시">Distributed Asset Catalog &amp; SDKStatCache</h3>
+              <p data-en="Hooks ASSETCATALOG_EXEC to store Assets.car in CAS and pre-seeds SDKStatCaches.noindex via APFS clonefile(2)." data-ko="ASSETCATALOG_EXEC 후킹으로 무거운 Assets.car 생성을 CAS에 통합하고 SDKStatCaches.noindex를 제로카피로 프리시딩합니다.">Hooks ASSETCATALOG_EXEC to store Assets.car in CAS and pre-seeds SDKStatCaches.noindex via APFS clonefile(2).</p>
+            </button>
+
+            <button type="button" class="arch-node">
+              <div class="arch-node-top">
+                <span class="arch-layer-tag">LAYER 04 / MULTI-TENANT GOVERNOR</span>
+                <span class="arch-latency">4.86x Runner density</span>
+              </div>
+              <h3 data-en="HostResourceGovernor &amp; APFS Cloner" data-ko="고밀도 HostResourceGovernor 및 APFS 클로너">HostResourceGovernor &amp; APFS Cloner</h3>
+              <p data-en="Reads Apple Silicon P/E cores, Mach vm_statistics64 memory headroom, and thermalState to run 3-6 builds per Mac without swap." data-ko="P/E 코어, Mach 가용 메모리, 발열 상태를 실시간 감시하여 한 대의 Mac에서 스와핑 없이 다수의 동시 빌드를 구동합니다.">Reads Apple Silicon P/E cores, Mach vm_statistics64 memory headroom, and thermalState to run 3-6 builds per Mac without swap.</p>
+            </button>
+          </div>
+
+          <div class="arch-inspector">
+            <div class="inspector-bar">
+              <div class="window-dots"><span></span><span></span><span></span></div>
+              <span id="inspector-file">Sources/HyperCASProtocol/CASMessages.swift</span>
+            </div>
+            <pre class="inspector-code"><code id="inspector-code"></code></pre>
+            <div class="inspector-notes" id="inspector-note"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Production Deployment Topology -->
+    <section class="section" id="deploy">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-index">03 / PRODUCTION DEPLOYMENT</span>
+          <h2 data-en="Two self-contained binaries. Every topology covered." data-ko="단 2개의 독립 실행 바이너리로 모든 네트워크 토폴로지에 배포.">Two self-contained binaries. Every topology covered.</h2>
+          <p data-en="Ship hyperbuild and hyperbuild-actool across separate-network CI runner farms and local developer laptops with strict read-only cache isolation." data-ko="별도 네트워크에 분리된 CI Runner 팜에는 read-write 모드로, 로컬 개발자 Mac에는 캐시 오염 위험이 없는 read-only 모드로 즉시 배포할 수 있습니다.">
+            Ship hyperbuild and hyperbuild-actool across separate-network CI runner farms and local developer laptops with strict read-only cache isolation.
+          </p>
+        </div>
+
+        <div class="deploy-console">
+          <div class="deploy-tabs">
+            <button type="button" class="deploy-tab active" data-deploy="quickstart" data-en="01 Local Quick Start" data-ko="01 로컬 즉시 실행">01 Local Quick Start</button>
+            <button type="button" class="deploy-tab" data-deploy="hub" data-en="02 Central Remote Hub" data-ko="02 중앙 원격 캐시 허브">02 Central Remote Hub</button>
+            <button type="button" class="deploy-tab" data-deploy="runner" data-en="03 Separate-Network CI Runner" data-ko="03 원격 네트워크 CI Runner">03 Separate-Network CI Runner</button>
+            <button type="button" class="deploy-tab" data-deploy="localdev" data-en="04 Team Dev Read-Only &amp; IDE" data-ko="04 팀원 Read-Only 및 Xcode 연동">04 Team Dev Read-Only &amp; IDE</button>
+          </div>
+          <div class="deploy-body">
+            <div style="display: flex; justify-content: flex-end; margin-bottom: 8px;">
+              <button type="button" class="copy-btn" id="deploy-copy-btn" data-en="Copy Snippet" data-ko="코드 복사">Copy Snippet</button>
+            </div>
+            <pre class="deploy-pre"><code id="deploy-code"></code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer with Sole Contributor bbdyno -->
+  <footer class="footer">
+    <div class="container footer-grid">
+      <a class="creator-card" href="https://github.com/bbdyno" target="_blank" rel="noopener">
+        <img src="https://github.com/bbdyno.png?size=128" alt="bbdyno">
+        <div>
+          <div class="creator-role" data-en="Created &amp; Maintained by" data-ko="단독 설계 및 메인테이너">Created &amp; Maintained by</div>
+          <div class="creator-handle">@bbdyno</div>
+        </div>
+      </a>
+
+      <div class="footer-legal">
+        <div style="margin-bottom: 6px;">
+          <a href="https://github.com/Froloth/HyperSwiftBuild">GitHub</a> ·
+          <a href="https://github.com/Froloth/HyperSwiftBuild/releases">Releases</a> ·
+          <a href="https://github.com/Froloth/homebrew-tap">Homebrew Tap</a> ·
+          <a href="https://github.com/Froloth">Froloth</a>
+        </div>
+        <div data-en="Apache-2.0 License. Apple, Xcode, Swift, and macOS are trademarks of Apple Inc. Independent open-source project, not affiliated with Apple Inc." data-ko="Apache-2.0 라이선스. Apple, Xcode, Swift, macOS는 Apple Inc.의 상표이며 본 오픈소스 프로젝트는 Apple Inc.와 무관합니다.">
+          Apache-2.0 License. Apple, Xcode, Swift, and macOS are trademarks of Apple Inc. Independent open-source project, not affiliated with Apple Inc.
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

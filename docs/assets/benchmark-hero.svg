@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 448" width="960" height="448" fill="none">
+  <defs>
+    <linearGradient id="cardBg" x1="0" y1="0" x2="960" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D1016"/>
+      <stop offset="100%" stop-color="#080A0E"/>
+    </linearGradient>
+    <linearGradient id="barTungsten" x1="0" y1="0" x2="360" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6B35"/>
+      <stop offset="100%" stop-color="#FF4514"/>
+    </linearGradient>
+    <linearGradient id="barEmerald" x1="0" y1="0" x2="260" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2EE59D"/>
+      <stop offset="100%" stop-color="#14B87A"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="446" rx="18" fill="url(#cardBg)" stroke="#232834" stroke-width="1.5"/>
+
+  <!-- Top Telemetry Header Bar -->
+  <rect x="1" y="1" width="958" height="54" rx="18" fill="#11151D"/>
+  <line x1="1" y1="55" x2="959" y2="55" stroke="#222733" stroke-width="1"/>
+  <circle cx="26" cy="28" r="5" fill="#FF5A26"/>
+  <text x="42" y="33" fill="#EEF2F8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="13.5" font-weight="600" letter-spacing="0.2">EMPIRICAL CLEAN BUILD BENCHMARK (rm -rf DerivedData)</text>
+  <text x="932" y="33" text-anchor="end" fill="#7D8799" font-family="'SF Mono', 'JetBrains Mono', Menlo, monospace" font-size="12">71 Subprojects / 19,954 Files / Xcode 27.3 arm64</text>
+
+  <!-- Vertical scale lines -->
+  <g stroke="#181D27" stroke-width="1" stroke-dasharray="3 3">
+    <line x1="270" y1="74" x2="270" y2="322"/>
+    <line x1="420" y1="74" x2="420" y2="322"/>
+    <line x1="570" y1="74" x2="570" y2="322"/>
+    <line x1="720" y1="74" x2="720" y2="322"/>
+    <line x1="870" y1="74" x2="870" y2="322"/>
+  </g>
+
+  <!-- Row 1: Vanilla xcodebuild -->
+  <text x="32" y="103" fill="#9AA4B5" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="13.5" font-weight="500">Vanilla xcodebuild</text>
+  <text x="32" y="121" fill="#5D6677" font-family="'SF Mono', Menlo, monospace" font-size="11">Clean DerivedData baseline</text>
+  <rect x="270" y="90" width="600" height="32" rx="6" fill="#252B37"/>
+  <text x="882" y="111" fill="#9AA4B5" font-family="'SF Mono', Menlo, monospace" font-size="13.5" font-weight="600">143.16s</text>
+
+  <!-- Row 2: HyperSwiftBuild Remote Hub -->
+  <text x="32" y="165" fill="#EEF2F8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="13.5" font-weight="600">HyperSwiftBuild (Remote Hub)</text>
+  <text x="32" y="183" fill="#7D8799" font-family="'SF Mono', Menlo, monospace" font-size="11">0 B local cache, 1.40 GB TCP pull</text>
+  <rect x="270" y="152" width="238" height="32" rx="6" fill="url(#barTungsten)"/>
+  <text x="520" y="173" fill="#FF7847" font-family="'SF Mono', Menlo, monospace" font-size="13.5" font-weight="700">56.82s (-60.3%)</text>
+
+  <!-- Row 3: HyperSwiftBuild Local L1 NVMe -->
+  <text x="32" y="227" fill="#EEF2F8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="13.5" font-weight="600">HyperSwiftBuild (Local L1 CAS)</text>
+  <text x="32" y="245" fill="#7D8799" font-family="'SF Mono', Menlo, monospace" font-size="11">Wiped DerivedData, APFS clonefile</text>
+  <rect x="270" y="214" width="208" height="32" rx="6" fill="url(#barTungsten)"/>
+  <text x="490" y="235" fill="#FF7847" font-family="'SF Mono', Menlo, monospace" font-size="13.5" font-weight="700">49.58s (-65.4%)</text>
+
+  <!-- Row 4: 3x Multi-Tenant Concurrent Runner -->
+  <text x="32" y="289" fill="#2EE59D" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="13.5" font-weight="700">HyperSwiftBuild (3x Multi-Tenant)</text>
+  <text x="32" y="307" fill="#7D8799" font-family="'SF Mono', Menlo, monospace" font-size="11">3 simultaneous clean builds / 1 Mac</text>
+  <rect x="270" y="276" width="124" height="32" rx="6" fill="url(#barEmerald)"/>
+  <text x="406" y="297" fill="#2EE59D" font-family="'SF Mono', Menlo, monospace" font-size="13.5" font-weight="700">29.46s / build (4.86x Throughput)</text>
+
+  <!-- Divider -->
+  <line x1="28" y1="342" x2="932" y2="342" stroke="#1E232E" stroke-width="1"/>
+
+  <!-- Bottom 4 Phase Collapse Metric Cards -->
+  <g transform="translate(28, 358)">
+    <rect x="0" y="0" width="214" height="68" rx="10" fill="#11151E" stroke="#202634"/>
+    <text x="16" y="24" fill="#7D8799" font-family="'SF Mono', Menlo, monospace" font-size="11">SwiftCompile (864 tasks)</text>
+    <text x="16" y="50" fill="#EEF2F8" font-family="'SF Mono', Menlo, monospace" font-size="17" font-weight="700">582.3s -&gt; 11.4s</text>
+    <text x="198" y="24" text-anchor="end" fill="#2EE59D" font-family="'SF Mono', Menlo, monospace" font-size="11" font-weight="700">-98.0%</text>
+  </g>
+
+  <g transform="translate(256, 358)">
+    <rect x="0" y="0" width="214" height="68" rx="10" fill="#11151E" stroke="#202634"/>
+    <text x="16" y="24" fill="#7D8799" font-family="'SF Mono', Menlo, monospace" font-size="11">CompileC (1,099 tasks)</text>
+    <text x="16" y="50" fill="#EEF2F8" font-family="'SF Mono', Menlo, monospace" font-size="17" font-weight="700">424.2s -&gt; 5.2s</text>
+    <text x="198" y="24" text-anchor="end" fill="#2EE59D" font-family="'SF Mono', Menlo, monospace" font-size="11" font-weight="700">-98.8%</text>
+  </g>
+
+  <g transform="translate(484, 358)">
+    <rect x="0" y="0" width="214" height="68" rx="10" fill="#11151E" stroke="#202634"/>
+    <text x="16" y="24" fill="#7D8799" font-family="'SF Mono', Menlo, monospace" font-size="11">AssetCatalog (actool CAS)</text>
+    <text x="16" y="50" fill="#EEF2F8" font-family="'SF Mono', Menlo, monospace" font-size="17" font-weight="700">82.5s -&gt; 1.1s</text>
+    <text x="198" y="24" text-anchor="end" fill="#2EE59D" font-family="'SF Mono', Menlo, monospace" font-size="11" font-weight="700">-98.6%</text>
+  </g>
+
+  <g transform="translate(712, 358)">
+    <rect x="0" y="0" width="220" height="68" rx="10" fill="#11151E" stroke="#202634"/>
+    <text x="16" y="24" fill="#7D8799" font-family="'SF Mono', Menlo, monospace" font-size="11">Action Cache Hit Rate</text>
+    <text x="16" y="50" fill="#FF7847" font-family="'SF Mono', Menlo, monospace" font-size="17" font-weight="700">5,148 / 5,148</text>
+    <text x="204" y="24" text-anchor="end" fill="#FF7847" font-family="'SF Mono', Menlo, monospace" font-size="11" font-weight="700">100.0%</text>
+  </g>
+</svg>

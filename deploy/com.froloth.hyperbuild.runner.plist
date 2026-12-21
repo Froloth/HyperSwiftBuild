@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.froloth.hyperbuild.runner</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/bin/hyperbuild</string>
+        <string>daemon</string>
+        <string>--remote-hub</string>
+        <string>hub.example.internal:9876</string>
+        <string>--mode</string>
+        <string>read-write</string>
+        <string>--cluster-seed</string>
+        <string>hub.example.internal:9877</string>
+    </array>
+    <key>KeepAlive</key>
+    <true/>
+    <key>RunAtLoad</key>
+    <true/>
+</dict>
+</plist>

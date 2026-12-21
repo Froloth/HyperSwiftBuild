@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#171A21"/>
+      <stop offset="100%" stop-color="#0A0C10"/>
+    </linearGradient>
+    <linearGradient id="tungsten" x1="28" y1="26" x2="100" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF7847"/>
+      <stop offset="100%" stop-color="#FF4514"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg)" stroke="url(#rim)" stroke-width="1.5"/>
+  <!-- CAS DAG precision grid lines -->
+  <path d="M36 42H92M36 64H92M36 86H92" stroke="#262B36" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- Interlocking parallel execution bars & tungsten CAS prism -->
+  <rect x="28" y="35" width="38" height="14" rx="4" fill="url(#tungsten)"/>
+  <rect x="72" y="35" width="28" height="14" rx="4" fill="#2EE59D"/>
+  <rect x="28" y="57" width="54" height="14" rx="4" fill="#E6EDF5"/>
+  <rect x="88" y="57" width="12" height="14" rx="4" fill="url(#tungsten)"/>
+  <rect x="28" y="79" width="24" height="14" rx="4" fill="#2EE59D"/>
+  <rect x="58" y="79" width="42" height="14" rx="4" fill="url(#tungsten)"/>
+  <!-- DAG linkage nodes -->
+  <circle cx="66" cy="42" r="2.5" fill="#0A0C10"/>
+  <circle cx="82" cy="64" r="2.5" fill="#0A0C10"/>
+  <circle cx="52" cy="86" r="2.5" fill="#0A0C10"/>
+</svg>

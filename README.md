@@ -4,7 +4,7 @@
 
 # HyperSwiftBuild
 
-### Cut clean Xcode builds by 60-73%. Run 4.86x more CI builds per Mac. Zero project migration.
+### Cut clean Xcode archives by 74.1% (15m 05s -> 3m 54s). Run 4.86x more CI builds per Mac. Zero project migration.
 
 A native Swift 6 distributed compilation & asset-catalog caching engine built directly on Xcode's **LLVM Content-Addressable Storage (`libToolchainCASPlugin.dylib`)**, **APFS zero-copy `clonefile(2)`**, and **`swift-distributed-actors`** Singleflight orchestration.
 
@@ -20,7 +20,7 @@ A native Swift 6 distributed compilation & asset-catalog caching engine built di
 
 <br>
 
-<img src="docs/assets/benchmark-hero.svg" width="900" alt="HyperSwiftBuild Clean Build Benchmark: 143.16s baseline down to 56.82s via Remote Hub, 49.58s via Local L1 NVMe CAS, and 29.46s effective per build at 4.86x multi-tenant Runner throughput">
+<img src="docs/assets/benchmark-hero.svg" width="900" alt="HyperSwiftBuild Clean Release Archive Benchmark: 904.83s (15m 05s) baseline down to 234.47s (3m 54s, -74.1%, 3.86x faster) on a 334-target production iOS workspace">
 
 </div>
 
@@ -52,12 +52,21 @@ Teams with large iOS and macOS codebases face an ugly tradeoff: live with 3-15 m
 
 Every number below is an empirical **100% Clean Build** (`rm -rf DerivedData` executed immediately before each build so `Build/Intermediates.noindex`, `Build/Products`, `ModuleCache.noindex`, and Xcode's local `CompilationCache.noindex` start completely empty) measured on an 18-core Apple Silicon Mac running Xcode 27.3 (`Swift 6.4.4`).
 
-### 1. Enterprise Production iOS Workspace (71 Subprojects, 19,954 Swift & Objective-C Source Files)
+### 1. Production iOS Super-App Release Archive (334 Targets, 71 Subprojects, 19,954 Files, `-O` + `771 MB` dSYMs)
+
+Full end-to-end `xcodebuild archive` producing a `1.4 GB` `.xcarchive` (main app + 6 App Extensions + WatchKit App + 17 `.dSYM` bundles) after `rm -rf DerivedData`:
+
+| Scenario (`rm -rf DerivedData` & empty `.xcarchive` before run) | Wall-Clock Time | Total CPU Time (`user + sys`) | vs. Vanilla Baseline | Measured Cache & Host Telemetry |
+| --- | :---: | :---: | :---: | --- |
+| **1. Vanilla `xcodebuild archive` Clean Baseline** | **904.83s** (`15m 05s`) | `9,260.26s` | `100.0%` (baseline) | Full cold Release `-O` Swift, `-Os` Clang, Asset Catalog, Storyboard/XIB, and `dsymutil` run |
+| **2. HyperSwiftBuild v0.3.0 Clean `archive` (Persistent L1 CAS + WMO Graph)** | **234.47s** (`3m 54s`) | **1,228.55s** (`-86.7%` CPU, `7.54x` less compute) | **25.9% (-74.1%, 3.86x faster)** | **3,649 / 3,649 (100.0%)** compiler CAS hits + **85 / 85 (100.0%)** `actool`/`ibtool` resource CAS hits; eliminates `481s` single-threaded `SwiftDriverJobDiscovery` & `11 GB` materializer churn |
+
+### 2. Multi-Tenant CI Fleet & Separate-Network Remote Hub Benchmarks (71-Subproject Workspace, Debug Scheme)
 
 | Scenario (`rm -rf DerivedData` before every run) | Wall-Clock Time | vs. Vanilla Baseline | Measured Cache & Host Telemetry |
 | --- | :---: | :---: | --- |
 | **1. Vanilla `xcodebuild` Clean Build** | **143.16s** | `100.0%` (baseline) | Full cold recompilation of Swift, Obj-C, and Asset Catalogs |
-| **2. Separate-Network Node via Remote Hub (`TCP`, `0 B` local cache)** | **56.82s** | **39.7% (-60.3%, 2.52x faster)** | **5,148 / 5,148 (100.0%)** Action Cache hits; `1.40 GB` (9,537 CAS objects) pulled over TCP HTTP/2 |
+| **2. Separate-Network Node via Remote Hub (`TCP`, `0 B` local cache)** | **56.82s** | **39.7% (-60.3%, 2.52x faster)** | **5,148 / 5,148 (100.0%)** Action Cache hits; `1.40 GB` (9,537 CAS objects) pulled over pooled TCP HTTP/2 |
 | **3. Local Developer Clean Build (L1 NVMe APFS Zero-Copy CAS)** | **49.58s** | **34.6% (-65.4%, 2.89x faster)** | **5,148 / 5,148 (100.0%)** Action Cache hits; instant APFS `clonefile(2)` staging |
 | **4. High-Density Multi-Tenant Runner (3 Simultaneous Clean Builds / 1 Mac)** | **88.38s total** (**29.46s** / build) | **20.6% (4.86x Throughput)** vs. 3x sequential (`429.48s`) | `HostResourceGovernor` auto-partitioned `-jobs 14 / 9 / 6`; `6.66 GB` served across `11,665` zero-copy clones; **0 swap** |
 
@@ -71,7 +80,7 @@ Every number below is an empirical **100% Clean Build** (`rm -rf DerivedData` ex
 | `SwiftEmitModule` | 70 | 55.03s | **0.81s** | **-98.5% (67.9x)** |
 | `CompileStoryboard` | 11 | 24.11s | **3.58s** | **-85.2% (6.7x)** |
 
-### 2. Cross-Project Verification (Different Project Shapes & Checkout Paths)
+### 3. Cross-Project Verification (Different Project Shapes & Checkout Paths)
 
 | Workload | Vanilla Clean | HyperSwiftBuild Cold Populate (0% cache) | **HyperSwiftBuild Clean Hit** | Result |
 | --- | :---: | :---: | :---: | --- |
@@ -102,8 +111,8 @@ curl -fsSL https://raw.githubusercontent.com/Froloth/HyperSwiftBuild/main/script
 ```bash
 git clone https://github.com/Froloth/HyperSwiftBuild.git
 cd HyperSwiftBuild
-./scripts/package-release.sh 0.2.0
-sudo tar -xzf dist/hyperbuild-0.2.0-macos-arm64.tar.gz -C /usr/local --strip-components=0
+./scripts/package-release.sh 0.3.0
+sudo tar -xzf dist/hyperbuild-0.3.0-macos-arm64.tar.gz -C /usr/local --strip-components=0
 ```
 
 ---

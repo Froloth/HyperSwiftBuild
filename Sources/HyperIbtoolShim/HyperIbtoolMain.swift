@@ -11,9 +11,7 @@ import HyperStorageEngine
 private struct IbtoolCacheManifest: Codable, Sendable {
     var stdoutTemplate: String
     var stderrText: String
-    var isSingleFileCompile: Bool
-    var singleCompileFileCASID: Data?
-    var compiledFiles: [String: Data] // relativePath inside output dir -> CASDataID.id
+    var compiledFiles: [String: Data] // relativePath under realAnchorDir -> CASDataID.id
     var partialPlistCASID: Data?
 }
 
@@ -67,6 +65,42 @@ struct HyperIbtoolMain {
             .appendingPathComponent(".hyperbuild/cas.sock").path
     }
 
+    /// Resolves the bundle-root anchor directory and staged flag path, preserving `<locale>.lproj`
+    /// (`Base.lproj`) subdirectories so `--companion-strings-file` validations succeed and sibling
+    /// localized `.lproj/*.strings` outputs are captured inside `stagedRoot`.
+    private static func resolveOutputLayout(
+        compileTarget: String?,
+        compilationDirectory: String?,
+        stagedRoot: URL
+    ) throws -> (realAnchorDir: URL, stagedFlagPath: String) {
+        let fm = FileManager.default
+        if let compileTarget {
+            let targetURL = URL(fileURLWithPath: compileTarget)
+            let parentURL = targetURL.deletingLastPathComponent()
+            if parentURL.pathExtension.lowercased() == "lproj" {
+                let realAnchor = parentURL.deletingLastPathComponent()
+                let stagedLproj = stagedRoot.appendingPathComponent(parentURL.lastPathComponent, isDirectory: true)
+                try fm.createDirectory(at: stagedLproj, withIntermediateDirectories: true)
+                return (realAnchor, stagedLproj.appendingPathComponent(targetURL.lastPathComponent).path)
+            } else {
+                try fm.createDirectory(at: stagedRoot, withIntermediateDirectories: true)
+                return (parentURL, stagedRoot.appendingPathComponent(targetURL.lastPathComponent).path)
+            }
+        } else if let compilationDirectory {
+            let dirURL = URL(fileURLWithPath: compilationDirectory)
+            if dirURL.pathExtension.lowercased() == "lproj" {
+                let realAnchor = dirURL.deletingLastPathComponent()
+                let stagedLproj = stagedRoot.appendingPathComponent(dirURL.lastPathComponent, isDirectory: true)
+                try fm.createDirectory(at: stagedLproj, withIntermediateDirectories: true)
+                return (realAnchor, stagedLproj.path)
+            } else {
+                try fm.createDirectory(at: stagedRoot, withIntermediateDirectories: true)
+                return (dirURL, stagedRoot.path)
+            }
+        }
+        throw NSError(domain: "HyperIbtool", code: 1, userInfo: nil)
+    }
+
     private static func runCachedIbtool(args: [String], socketPath: String) async throws -> Int32 {
         var compileTarget: String?          // --compile <file-or-dir.nib>
         var compilationDirectory: String?   // --compilation-directory <dir>
@@ -82,12 +116,21 @@ struct HyperIbtoolMain {
             let arg = args[i]
             switch arg {
             case "--compile" where i + 1 < args.count:
-                compileTarget = args[i + 1]
-                canonicalTokens.append("--compile=<COMPILE_TARGET>:\(URL(fileURLWithPath: args[i + 1]).lastPathComponent)")
+                let val = args[i + 1]
+                compileTarget = val
+                let url = URL(fileURLWithPath: val)
+                let parent = url.deletingLastPathComponent()
+                let suffix = parent.pathExtension.lowercased() == "lproj"
+                    ? "\(parent.lastPathComponent)/\(url.lastPathComponent)"
+                    : url.lastPathComponent
+                canonicalTokens.append("--compile=<ANCHOR>/\(suffix)")
                 i += 2
             case "--compilation-directory" where i + 1 < args.count:
-                compilationDirectory = args[i + 1]
-                canonicalTokens.append("--compilation-directory=<COMPILATION_DIR>")
+                let val = args[i + 1]
+                compilationDirectory = val
+                let url = URL(fileURLWithPath: val)
+                let suffix = url.pathExtension.lowercased() == "lproj" ? url.lastPathComponent : "."
+                canonicalTokens.append("--compilation-directory=<ANCHOR>/\(suffix)")
                 i += 2
             case "--export-dependency-info" where i + 1 < args.count:
                 depInfoPath = args[i + 1]
@@ -144,6 +187,18 @@ struct HyperIbtoolMain {
             return runPassthrough(args: args)
         }
 
+        let tempRoot = URL(fileURLWithPath: "/private/tmp/hb-ibtool-\(UUID().uuidString)", isDirectory: true)
+        let stagedRoot = tempRoot.appendingPathComponent("bundle", isDirectory: true)
+        defer {
+            try? fm.removeItem(at: tempRoot)
+        }
+
+        let (realAnchorDir, stagedFlagPath) = try resolveOutputLayout(
+            compileTarget: compileTarget,
+            compilationDirectory: compilationDirectory,
+            stagedRoot: stagedRoot
+        )
+
         let (actionKey, allInputFiles) = try computeActionKey(
             canonicalTokens: canonicalTokens,
             inputPaths: inputPaths + companionStringsFiles
@@ -159,13 +214,12 @@ struct HyperIbtoolMain {
         let kvGetResp = try KVGetValueResponse.decodeProto(kvGetRaw)
         if kvGetResp.outcome == .success,
            case .value(let kvVal) = kvGetResp.contents,
-           let manifestData = kvVal.entries["ibtool_manifest"],
+           let manifestData = kvVal.entries["ibtool_manifest_v2"],
            let manifest = try? JSONDecoder().decode(IbtoolCacheManifest.self, from: manifestData) {
             if try await materializeCachedIbtool(
                 manifest: manifest,
                 client: client,
-                compileTarget: compileTarget,
-                compilationDirectory: compilationDirectory,
+                realAnchorDir: realAnchorDir,
                 depInfoPath: depInfoPath,
                 partialPlistPath: partialPlistPath,
                 allInputFiles: allInputFiles
@@ -175,23 +229,12 @@ struct HyperIbtoolMain {
             }
         }
 
-        // 2. Cache Miss: run real ibtool in an isolated staging output location
-        let tempRoot = URL(fileURLWithPath: "/private/tmp/hb-ibtool-\(UUID().uuidString)", isDirectory: true)
-        let stagedDir = tempRoot.appendingPathComponent("out", isDirectory: true)
-        try fm.createDirectory(at: stagedDir, withIntermediateDirectories: true)
-        defer {
-            try? fm.removeItem(at: tempRoot)
-        }
-
+        // 2. Cache Miss: run real ibtool inside stagedRoot (preserving Base.lproj when applicable)
         var rewrittenArgs = args
-        var stagedCompileTargetURL: URL?
-        if let compileTarget, let cIdx = rewrittenArgs.firstIndex(of: "--compile"), cIdx + 1 < rewrittenArgs.count {
-            let targetLeaf = URL(fileURLWithPath: compileTarget).lastPathComponent
-            let sURL = stagedDir.appendingPathComponent(targetLeaf)
-            rewrittenArgs[cIdx + 1] = sURL.path
-            stagedCompileTargetURL = sURL
+        if compileTarget != nil, let cIdx = rewrittenArgs.firstIndex(of: "--compile"), cIdx + 1 < rewrittenArgs.count {
+            rewrittenArgs[cIdx + 1] = stagedFlagPath
         } else if compilationDirectory != nil, let dIdx = rewrittenArgs.firstIndex(of: "--compilation-directory"), dIdx + 1 < rewrittenArgs.count {
-            rewrittenArgs[dIdx + 1] = stagedDir.path
+            rewrittenArgs[dIdx + 1] = stagedFlagPath
         }
 
         let proc = Process()
@@ -208,55 +251,30 @@ struct HyperIbtoolMain {
         proc.waitUntilExit()
 
         let exitCode = proc.terminationStatus
+        if exitCode != 0 {
+            // Never fail a build due to staging path differences: fall back directly to real ibtool with original paths
+            await client.shutdown()
+            return runPassthrough(args: args)
+        }
+
         var stdoutStr = String(decoding: outData, as: UTF8.self)
         let stderrStr = String(decoding: errData, as: UTF8.self)
 
-        var isSingleFile = false
-        var producedRelPaths: [String] = []
-
-        if let compileTarget, let stagedTarget = stagedCompileTargetURL {
-            var isDir: ObjCBool = false
-            if fm.fileExists(atPath: stagedTarget.path, isDirectory: &isDir) {
-                let dstURL = URL(fileURLWithPath: compileTarget)
-                try fm.createDirectory(at: dstURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                if fm.fileExists(atPath: dstURL.path) {
-                    try fm.removeItem(at: dstURL)
-                }
-                if !isDir.boolValue {
-                    isSingleFile = true
-                    if Darwin.clonefile(stagedTarget.path, dstURL.path, 0) != 0 {
-                        try fm.copyItem(at: stagedTarget, to: dstURL)
-                    }
-                } else {
-                    try fm.createDirectory(at: dstURL, withIntermediateDirectories: true)
-                    producedRelPaths = try listRelativeFiles(in: stagedTarget)
-                    for rel in producedRelPaths {
-                        let sFile = stagedTarget.appendingPathComponent(rel)
-                        let dFile = dstURL.appendingPathComponent(rel)
-                        try fm.createDirectory(at: dFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-                        if Darwin.clonefile(sFile.path, dFile.path, 0) != 0 {
-                            try fm.copyItem(at: sFile, to: dFile)
-                        }
-                    }
-                }
+        try fm.createDirectory(at: realAnchorDir, withIntermediateDirectories: true)
+        let producedRelPaths = try listRelativeFiles(in: stagedRoot)
+        for rel in producedRelPaths {
+            let sFile = stagedRoot.appendingPathComponent(rel)
+            let dFile = realAnchorDir.appendingPathComponent(rel)
+            try fm.createDirectory(at: dFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: dFile.path) {
+                try fm.removeItem(at: dFile)
             }
-            stdoutStr = stdoutStr.replacingOccurrences(of: stagedTarget.path, with: compileTarget)
-        } else if let compilationDirectory {
-            try fm.createDirectory(atPath: compilationDirectory, withIntermediateDirectories: true)
-            producedRelPaths = try listRelativeFiles(in: stagedDir)
-            for rel in producedRelPaths {
-                let sFile = stagedDir.appendingPathComponent(rel)
-                let dFile = URL(fileURLWithPath: compilationDirectory).appendingPathComponent(rel)
-                try fm.createDirectory(at: dFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-                if fm.fileExists(atPath: dFile.path) {
-                    try fm.removeItem(at: dFile)
-                }
-                if Darwin.clonefile(sFile.path, dFile.path, 0) != 0 {
-                    try fm.copyItem(at: sFile, to: dFile)
-                }
+            if Darwin.clonefile(sFile.path, dFile.path, 0) != 0 {
+                try fm.copyItem(at: sFile, to: dFile)
             }
-            stdoutStr = stdoutStr.replacingOccurrences(of: stagedDir.path, with: compilationDirectory)
         }
+
+        stdoutStr = stdoutStr.replacingOccurrences(of: stagedRoot.path, with: realAnchorDir.path)
 
         if !stdoutStr.isEmpty {
             FileHandle.standardOutput.write(Data(stdoutStr.utf8))
@@ -266,41 +284,30 @@ struct HyperIbtoolMain {
         }
 
         // 3. Persist artifacts into CASDBService & KeyValueDB
-        if exitCode == 0 {
-            var singleID: Data?
+        if !producedRelPaths.isEmpty {
             var compiledCASMap: [String: Data] = [:]
-
-            if isSingleFile, let stagedTarget = stagedCompileTargetURL {
-                singleID = try? await saveFileToCAS(fileURL: stagedTarget, client: client)
-            } else {
-                let rootForRel = stagedCompileTargetURL ?? stagedDir
-                for rel in producedRelPaths {
-                    let fileURL = rootForRel.appendingPathComponent(rel)
-                    if let id = try? await saveFileToCAS(fileURL: fileURL, client: client) {
-                        compiledCASMap[rel] = id
-                    }
+            for rel in producedRelPaths {
+                let fileURL = stagedRoot.appendingPathComponent(rel)
+                if let id = try? await saveFileToCAS(fileURL: fileURL, client: client) {
+                    compiledCASMap[rel] = id
                 }
             }
 
             let partialID = try? await saveOptionalFileToCAS(path: partialPlistPath, client: client)
 
-            var template = stdoutStr
-            if let ct = compileTarget { template = template.replacingOccurrences(of: ct, with: "<COMPILE_TARGET>") }
-            if let cd = compilationDirectory { template = template.replacingOccurrences(of: cd, with: "<COMPILATION_DIR>") }
+            var template = stdoutStr.replacingOccurrences(of: realAnchorDir.path, with: "<ANCHOR_DIR>")
             if let pp = partialPlistPath { template = template.replacingOccurrences(of: pp, with: "<PARTIAL_PLIST>") }
 
             let manifest = IbtoolCacheManifest(
                 stdoutTemplate: template,
                 stderrText: stderrStr,
-                isSingleFileCompile: isSingleFile,
-                singleCompileFileCASID: singleID,
                 compiledFiles: compiledCASMap,
                 partialPlistCASID: partialID
             )
             if let encodedManifest = try? JSONEncoder().encode(manifest) {
                 let kvPut = KVPutValueRequest(
                     key: actionKey,
-                    value: KVValue(entries: ["ibtool_manifest": encodedManifest])
+                    value: KVValue(entries: ["ibtool_manifest_v2": encodedManifest])
                 )
                 _ = try? await client.unaryCall(path: HyperGRPCPath.kvPutValue, requestProtobuf: kvPut.encodeProto())
             }
@@ -313,36 +320,21 @@ struct HyperIbtoolMain {
     private static func materializeCachedIbtool(
         manifest: IbtoolCacheManifest,
         client: HyperGRPCClient,
-        compileTarget: String?,
-        compilationDirectory: String?,
+        realAnchorDir: URL,
         depInfoPath: String?,
         partialPlistPath: String?,
         allInputFiles: [String]
     ) async throws -> Bool {
         let fm = FileManager.default
+        try fm.createDirectory(at: realAnchorDir, withIntermediateDirectories: true)
         var writtenOutputs: [String] = []
 
-        if manifest.isSingleFileCompile {
-            guard let compileTarget, let casIDBytes = manifest.singleCompileFileCASID else {
-                return false
-            }
-            let dstURL = URL(fileURLWithPath: compileTarget)
+        for (rel, casIDBytes) in manifest.compiledFiles {
+            let dstURL = realAnchorDir.appendingPathComponent(rel)
             guard try await restoreFileFromCAS(casIDBytes: casIDBytes, destination: dstURL, client: client) else {
                 return false
             }
             writtenOutputs.append(dstURL.path)
-        } else {
-            guard let baseOutPath = compileTarget ?? compilationDirectory else {
-                return false
-            }
-            try fm.createDirectory(atPath: baseOutPath, withIntermediateDirectories: true)
-            for (rel, casIDBytes) in manifest.compiledFiles {
-                let dstURL = URL(fileURLWithPath: baseOutPath).appendingPathComponent(rel)
-                guard try await restoreFileFromCAS(casIDBytes: casIDBytes, destination: dstURL, client: client) else {
-                    return false
-                }
-                writtenOutputs.append(dstURL.path)
-            }
         }
 
         if let partialPlistPath, let idBytes = manifest.partialPlistCASID {
@@ -360,9 +352,7 @@ struct HyperIbtoolMain {
             try depBytes.write(to: depURL, options: .atomic)
         }
 
-        var stdoutStr = manifest.stdoutTemplate
-        if let ct = compileTarget { stdoutStr = stdoutStr.replacingOccurrences(of: "<COMPILE_TARGET>", with: ct) }
-        if let cd = compilationDirectory { stdoutStr = stdoutStr.replacingOccurrences(of: "<COMPILATION_DIR>", with: cd) }
+        var stdoutStr = manifest.stdoutTemplate.replacingOccurrences(of: "<ANCHOR_DIR>", with: realAnchorDir.path)
         if let pp = partialPlistPath { stdoutStr = stdoutStr.replacingOccurrences(of: "<PARTIAL_PLIST>", with: pp) }
 
         if !stdoutStr.isEmpty {
@@ -373,6 +363,8 @@ struct HyperIbtoolMain {
         }
         return true
     }
+
+    private static func pSafe(_ s: String) -> String { s }
 
     private static func saveOptionalFileToCAS(path: String?, client: HyperGRPCClient) async throws -> Data? {
         guard let path, FileManager.default.fileExists(atPath: path) else { return nil }
@@ -421,7 +413,7 @@ struct HyperIbtoolMain {
 
     private static func computeActionKey(canonicalTokens: [String], inputPaths: [String]) throws -> (Data, [String]) {
         var hasher = SHA256()
-        hasher.update(data: Data("hyperbuild-ibtool-v1\0".utf8))
+        hasher.update(data: Data("hyperbuild-ibtool-v2\0".utf8))
 
         if let attrs = try? FileManager.default.attributesOfItem(atPath: realIbtoolPath) {
             let size = (attrs[.size] as? Int) ?? 0

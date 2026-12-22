@@ -16,6 +16,7 @@ private struct ActoolCacheManifest: Codable, Sendable {
     var swiftSymbolsCASID: Data?
     var objcSymbolsCASID: Data?
     var symbolIndexCASID: Data?
+    var depInfoCreated: Bool?
 }
 
 @main
@@ -38,8 +39,12 @@ struct HyperActoolMain {
     static func main() async {
         let rawArgs = Array(CommandLine.arguments.dropFirst())
 
-        // Fast pass-through for metadata queries (--version, --print-asset-tag-combinations) or ODR/incremental modes
+        // Fast pass-through for metadata queries, GenerateAssetSymbols (lightweight ~40ms text step that must not
+        // pre-create assetcatalog_dependencies before LinkAssetCatalog copies assetcatalog_dependencies_thinned), or ODR modes
         guard rawArgs.contains("--compile"),
+              !rawArgs.contains("--generate-asset-symbol-index"),
+              !rawArgs.contains("--generate-swift-asset-symbols"),
+              !rawArgs.contains("--generate-objc-asset-symbols"),
               !rawArgs.contains("--asset-pack-output-specifications"),
               !rawArgs.contains("--enable-incremental-distill"),
               let socketPath = resolveSocketPath(),
@@ -213,6 +218,8 @@ struct HyperActoolMain {
             }
         }
         stdoutStr = stdoutStr.replacingOccurrences(of: stagedCompileDir.path, with: compileDir)
+        let altTmpStaged = stagedCompileDir.path.replacingOccurrences(of: "/private/tmp/", with: "/tmp/")
+        stdoutStr = stdoutStr.replacingOccurrences(of: altTmpStaged, with: compileDir)
 
         if !stdoutStr.isEmpty {
             FileHandle.standardOutput.write(Data(stdoutStr.utf8))
@@ -242,6 +249,8 @@ struct HyperActoolMain {
             if let p = objcSymbolsPath { template = template.replacingOccurrences(of: p, with: "<OBJC_SYM>") }
             if let p = symbolIndexPath { template = template.replacingOccurrences(of: p, with: "<SYM_INDEX>") }
 
+            let depCreated = depInfoPath.map { fm.fileExists(atPath: $0) } ?? false
+
             let manifest = ActoolCacheManifest(
                 stdoutTemplate: template,
                 stderrText: stderrStr,
@@ -249,7 +258,8 @@ struct HyperActoolMain {
                 partialPlistCASID: partialID,
                 swiftSymbolsCASID: swiftSymID,
                 objcSymbolsCASID: objcSymID,
-                symbolIndexCASID: symIdxID
+                symbolIndexCASID: symIdxID,
+                depInfoCreated: depCreated
             )
             if let encodedManifest = try? JSONEncoder().encode(manifest) {
                 let kvPut = KVPutValueRequest(
@@ -303,7 +313,7 @@ struct HyperActoolMain {
             }
         }
 
-        if let depInfoPath {
+        if let depInfoPath, (manifest.depInfoCreated ?? true) {
             let depBytes = buildDependencyInfoBinary(inputs: allInputFiles, outputs: writtenOutputs)
             let depURL = URL(fileURLWithPath: depInfoPath)
             try fm.createDirectory(at: depURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -311,6 +321,10 @@ struct HyperActoolMain {
         }
 
         var stdoutStr = manifest.stdoutTemplate.replacingOccurrences(of: "<COMPILE_DIR>", with: compileDir)
+        if let regex = try? NSRegularExpression(pattern: "/(?:private/)?tmp/hb-actool-[0-9A-Fa-f-]+/compile_out") {
+            let range = NSRange(stdoutStr.startIndex ..< stdoutStr.endIndex, in: stdoutStr)
+            stdoutStr = regex.stringByReplacingMatches(in: stdoutStr, range: range, withTemplate: compileDir)
+        }
         if let p = partialPlistPath { stdoutStr = stdoutStr.replacingOccurrences(of: "<PARTIAL_PLIST>", with: p) }
         if let p = swiftSymbolsPath { stdoutStr = stdoutStr.replacingOccurrences(of: "<SWIFT_SYM>", with: p) }
         if let p = objcSymbolsPath { stdoutStr = stdoutStr.replacingOccurrences(of: "<OBJC_SYM>", with: p) }

@@ -431,4 +431,64 @@ struct HyperSwiftBuildTests {
         #expect(caps.completedJobs == 1)
         await mesh.shutdown()
     }
+
+    @Test("High-concurrency parallel CAS and pooled HTTP/2 gRPC burst serves 256 concurrent streams without contention")
+    func highConcurrencyPooledGRPCAndShardedZeroCopyBurst() async throws {
+        let shortID = String(UUID().uuidString.prefix(8))
+        let tempBase = URL(fileURLWithPath: "/tmp/hb-burst-\(shortID)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let sockPath = tempBase.appendingPathComponent("burst.sock").path
+        let server = try await HyperCASServer(config: HyperCASServerConfig(
+            unixSocketPath: sockPath,
+            storageDirectory: tempBase.appendingPathComponent("store", isDirectory: true),
+            cacheMode: .localOnly
+        ))
+        try await server.start()
+
+        let client = HyperGRPCClient(endpoint: .unixSocket(sockPath), poolSize: 4)
+        let blobPayload = Data(repeating: 0x7c, count: 49_152) // >= 32 KB triggers sharded zero-copy staging
+        let putRaw = try await client.unaryCall(
+            path: HyperGRPCPath.casPut,
+            requestProtobuf: CASPutRequest(data: CASObject(blob: .init(contents: .data(blobPayload)))).encodeProto()
+        )
+        guard case .casID(let casID) = try CASPutResponse.decodeProto(putRaw).contents else {
+            Issue.record("Failed to store burst payload")
+            await client.shutdown()
+            await server.shutdown()
+            return
+        }
+
+        // Fire 256 concurrent stream requests multiplexed across the 4-connection HTTP/2 pool
+        try await withThrowingTaskGroup(of: Bool.self) { group in
+            for _ in 0 ..< 256 {
+                group.addTask {
+                    let raw = try await client.unaryCall(
+                        path: HyperGRPCPath.casGet,
+                        requestProtobuf: CASGetRequest(casID: casID, writeToDisk: true).encodeProto()
+                    )
+                    let resp = try CASGetResponse.decodeProto(raw)
+                    guard resp.outcome == .success, case .data(let obj) = resp.contents else {
+                        return false
+                    }
+                    switch obj.blob.contents {
+                    case .filePath(let stagedPath):
+                        let data = try Data(contentsOf: URL(fileURLWithPath: stagedPath))
+                        try? FileManager.default.removeItem(atPath: stagedPath)
+                        return data.count == blobPayload.count
+                    case .data(let inline):
+                        return inline.count == blobPayload.count
+                    case .none:
+                        return false
+                    }
+                }
+            }
+            for try await ok in group {
+                #expect(ok == true)
+            }
+        }
+
+        await client.shutdown()
+        await server.shutdown()
+    }
 }

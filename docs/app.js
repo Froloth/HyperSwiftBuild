@@ -4,10 +4,21 @@
   const INSTALL_COMMANDS = {
     brew: "brew tap froloth/tap && brew install froloth/tap/hyperbuild",
     curl: "curl -fsSL https://raw.githubusercontent.com/Froloth/HyperSwiftBuild/main/scripts/install.sh | bash",
-    source: "git clone https://github.com/Froloth/HyperSwiftBuild.git && cd HyperSwiftBuild && ./scripts/package-release.sh 0.2.0"
+    source: "git clone https://github.com/Froloth/HyperSwiftBuild.git && cd HyperSwiftBuild && ./scripts/package-release.sh 0.3.0"
   };
 
   const WORKLOADS = {
+    archive334: {
+      scaleMax: 950.0,
+      ticks: ["0s", "190s", "380s", "570s", "760s", "905s"],
+      baselineSec: 904.83,
+      remoteSec: 278.40,
+      localSec: 234.47,
+      multi3WallSec: 392.10,
+      hitLabel: "3,649 / 3,649 + 85 / 85 (100.0%)",
+      remoteNoteEn: "334-target Release -O + 771 MB dSYMs via pooled HTTP/2 Hub",
+      remoteNoteKo: "334개 타겟 Release -O + 771 MB dSYM 원격 Hub 복원"
+    },
     enterprise: {
       scaleMax: 150.0,
       ticks: ["0s", "30s", "60s", "90s", "120s", "143s"],
@@ -116,7 +127,7 @@ if let manifest = try await lookupManifest(key: actionKey, client: casClient) {
   ];
 
   const DEPLOY_SNIPPETS = {
-    quickstart: `# Install hyperbuild, hyperbuild-actool, and hyperbuild-ibtool (v0.2.0)
+    quickstart: `# Install hyperbuild, hyperbuild-actool, and hyperbuild-ibtool (v0.3.0)
 brew tap froloth/tap
 brew install froloth/tap/hyperbuild
 
@@ -177,8 +188,8 @@ hyperbuild signature-hash Sources/CoreModule`
         ? "ko"
         : "en";
   let currentInstallKey = "brew";
-  let currentHeroWorkloadKey = "enterprise";
-  let currentWorkloadKey = "enterprise";
+  let currentHeroWorkloadKey = "archive334";
+  let currentWorkloadKey = "archive334";
   let currentArchIdx = 0;
   let currentDeployKey = "quickstart";
   let raceAnimFrame = null;

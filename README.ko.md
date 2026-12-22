@@ -4,7 +4,7 @@
 
 # HyperSwiftBuild
 
-### 프로젝트 수정 0줄로 Xcode 클린 빌드 시간을 60-73% 단축하고, 단일 Mac당 동시 CI 빌드 처리량을 4.86배로 끌어올리세요.
+### 프로젝트 수정 0줄로 15분 05초 걸리던 대규모 Xcode 클린 Archive를 3분 54초(-74.1%)로 단축하고, 단일 Mac당 동시 CI 처리량을 4.86배로 끌어올리세요.
 
 Xcode 내장 **LLVM Content-Addressable Storage (`libToolchainCASPlugin.dylib`)**, **APFS 제로카피 `clonefile(2)`**, 그리고 **`swift-distributed-actors`** Singleflight 분산 액터 오케스트레이션 위에 구축된 순수 Swift 6 차세대 빌드 가속 엔진입니다.
 
@@ -20,7 +20,7 @@ Xcode 내장 **LLVM Content-Addressable Storage (`libToolchainCASPlugin.dylib`)*
 
 <br>
 
-<img src="docs/assets/benchmark-hero.svg" width="900" alt="HyperSwiftBuild 클린 빌드 실측 차트: 순정 143.16초 대비 원격 Hub 56.82초(-60.3%), 로컬 L1 CAS 49.58초(-65.4%), 3중 동시 빌드 건당 29.46초(4.86배 처리량)">
+<img src="docs/assets/benchmark-hero.svg" width="900" alt="HyperSwiftBuild 클린 아카이브 실측 차트: 334개 타겟 대규모 iOS Release Archive 순정 904.83초(15분 05초) 대비 234.47초(3분 54초, -74.1%, 3.86배 가속)">
 
 </div>
 
@@ -40,12 +40,21 @@ Xcode 내장 **LLVM Content-Addressable Storage (`libToolchainCASPlugin.dylib`)*
 
 아래 모든 수치는 증분 빌드가 아니라 매 측정 직전 `rm -rf DerivedData`로 모든 중간 산출물과 로컬 컴파일 캐시를 **100% 완전 초기화한 클린 빌드** 기준입니다 (18코어 Apple Silicon Mac, Xcode 27.3 / Swift 6.4.4 실측).
 
-### 1. 대규모 엔터프라이즈 iOS 워크스페이스 (71개 서브프로젝트, 19,954개 Swift 및 Objective-C 소스 파일)
+### 1. 초대형 프로덕션 iOS 슈퍼앱 Release `archive` (334개 타겟, 71개 서브프로젝트, `-O` 최적화 + `771 MB` dSYM)
+
+매 실행 직전 `rm -rf DerivedData` 및 `.xcarchive` 완전 삭제 후 메인 앱 + App Extension 6종 + WatchKit App + `771 MB` dSYM(`1.4 GB` `.xcarchive`) 전체 패키징을 완주한 실측치입니다:
+
+| 클린 아카이브 측정 시나리오 (`rm -rf DerivedData`) | 벽시계 소요 시간 | 총 CPU 연산 시간 (`user + sys`) | 순정 대비 비율 (단축률) | 실측 캐시 적중률 및 핵심 병목 제거 내역 |
+| --- | :---: | :---: | :---: | --- |
+| **1. 순정 `xcodebuild archive` 클린 기준선** | **904.83초** (`15분 05초`) | `9,260.26초` | `100.0%` (기준) | 334개 전체 타겟 Release `-O` 컴파일, 에셋/스토리보드, `dsymutil` 전체 실행 |
+| **2. HyperSwiftBuild v0.3.0 클린 `archive`** | **234.47초** (`3분 54초`) | **1,228.55초** (`-86.7%` CPU 절감, `7.54배` 연산 효율) | **25.9% (-74.1%, 3.86배 가속)** | 컴파일러 CAS **3,649 / 3,649 (100.0%)** + `actool`/`ibtool` **85 / 85 (100.0%)** 적중 (`DerivedData` 외부 L1 CAS/SDK 모듈 영속화 + 병렬 WMO 그래프로 `481초` 단일 스레드 `SwiftDriverJobDiscovery` 병목 제거) |
+
+### 2. 별도 네트워크 원격 Hub 및 단일 Mac 멀티테넌트 동시 빌드 (71개 서브프로젝트 워크스페이스, Debug 스킴)
 
 | 클린 빌드 측정 시나리오 (매 실행 전 `DerivedData` 완전 삭제) | 벽시계 소요 시간 | 순정 대비 비율 (단축률) | 실측 캐시 적중률 및 텔레메트리 |
 | --- | :---: | :---: | --- |
 | **1. 순정 `xcodebuild` 클린 빌드 (Baseline)** | **143.16초** | `100.0%` (기준) | 전체 Swift/Obj-C 모듈 및 에셋 카탈로그 풀 컴파일 |
-| **2. 별도 네트워크 노드 (`TCP` 원격 Hub `read-only` 풀, 로컬 캐시 `0 B`)** | **56.82초** | **39.7% (-60.3%, 2.52배 가속)** | **5,148 / 5,148 (100.0%)** 적중, TCP HTTP/2로 `1.40 GB`(9,537 오브젝트) 복원 |
+| **2. 별도 네트워크 노드 (`TCP` 원격 Hub `read-only` 풀, 로컬 캐시 `0 B`)** | **56.82초** | **39.7% (-60.3%, 2.52배 가속)** | **5,148 / 5,148 (100.0%)** 적중, 멀티플렉싱 TCP HTTP/2로 `1.40 GB`(9,537 오브젝트) 복원 |
 | **3. 로컬 개발자 클린 빌드 (로컬 L1 NVMe 제로카피 CAS)** | **49.58초** | **34.6% (-65.4%, 2.89배 가속)** | **5,148 / 5,148 (100.0%)** 적중, APFS `clonefile(2)` 즉시 스테이징 |
 | **4. 단일 Mac 3중 동시 클린 빌드 (멀티테넌트 Runner 밀도)** | **3건 합산 88.38초** (1건당 실효 **29.46초**) | 순정 3회 순차(`429.48초`) 대비 **20.6% (4.86배 처리량)** | `HostResourceGovernor`가 `-jobs 14 / 9 / 6` 동적 배분, 총 `6.66 GB` 서빙, 스왑 0건 |
 
@@ -59,7 +68,7 @@ Xcode 내장 **LLVM Content-Addressable Storage (`libToolchainCASPlugin.dylib`)*
 | `SwiftEmitModule` | 70 | 55.03초 | **0.81초** | **-98.5% (67.9배 가속)** |
 | `CompileStoryboard` | 11 | 24.11초 | **3.58초** | **-85.2% (6.7배 가속)** |
 
-### 2. 프로젝트 형태별 교차 검증
+### 3. 프로젝트 형태별 교차 검증
 
 * **iOS + watchOS 멀티타겟 `.xcodeproj` (서로 다른 체크아웃 경로 A -> B 교차 클린 빌드)**: 순정 `12.84초` -> 콜드 캐시 첫 빌드 `8.98초 (-30.1%)` -> 타 경로 클린 빌드 **`3.48초 (-72.9%, 310/310 = 100.0% 적중)`**, APFS 워크스페이스 복제 **`2.33 ms`**
 * **macOS 멀티패키지 `.xcworkspace` (4개 로컬 SwiftPM 패키지, 15개 스킴)**: 순정 `14.69초` -> 클린 빌드 **`7.76초 (-47.2%, 342/342 = 100.0% 적중)`**

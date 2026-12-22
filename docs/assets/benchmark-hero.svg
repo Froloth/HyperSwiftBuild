@@ -6,59 +6,59 @@
   <!-- Top Ledger Rule -->
   <line x1="0" y1="50" x2="960" y2="50" stroke="#2A2926"/>
   <rect x="28" y="21" width="8" height="8" fill="#D9381E"/>
-  <text x="46" y="29" fill="#F4F2ED" font-family="'IBM Plex Mono', 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600" letter-spacing="0.8">FIG. 01 - EMPIRICAL CLEAN-BUILD CHRONOGRAPH (rm -rf DerivedData)</text>
-  <text x="932" y="29" text-anchor="end" fill="#8A867D" font-family="'IBM Plex Mono', 'SF Mono', Menlo, monospace" font-size="11">71 SUBPROJECTS / 19,954 FILES / XCODE 27.3 ARM64</text>
+  <text x="46" y="29" fill="#F4F2ED" font-family="'IBM Plex Mono', 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600" letter-spacing="0.8">FIG. 01 - EMPIRICAL CLEAN RELEASE ARCHIVE CHRONOGRAPH (rm -rf DerivedData)</text>
+  <text x="932" y="29" text-anchor="end" fill="#8A867D" font-family="'IBM Plex Mono', 'SF Mono', Menlo, monospace" font-size="11">334 TARGETS / 71 SUBPROJECTS / RELEASE -O + DSYM / XCODE 27.3</text>
 
-  <!-- Calibrated Ruler Header (0s .. 150s across 280..860 = 580px) -->
+  <!-- Calibrated Ruler Header (0s .. 950s across 270..850 = 580px) -->
   <line x1="0" y1="82" x2="960" y2="82" stroke="#2A2926"/>
   <line x1="270" y1="50" x2="270" y2="330" stroke="#2A2926"/>
   <line x1="850" y1="50" x2="850" y2="330" stroke="#2A2926"/>
   <text x="28" y="70" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10" letter-spacing="0.6">CONFIGURATION</text>
   <text x="278" y="70" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">0s</text>
-  <text x="386" y="70" text-anchor="middle" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">30s</text>
-  <text x="502" y="70" text-anchor="middle" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">60s</text>
-  <text x="618" y="70" text-anchor="middle" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">90s</text>
-  <text x="734" y="70" text-anchor="middle" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">120s</text>
+  <text x="392" y="70" text-anchor="middle" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">200s</text>
+  <text x="514" y="70" text-anchor="middle" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">400s</text>
+  <text x="636" y="70" text-anchor="middle" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">600s</text>
+  <text x="758" y="70" text-anchor="middle" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">800s</text>
   <text x="932" y="70" text-anchor="end" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10" letter-spacing="0.6">WALL TIME</text>
 
   <!-- Vertical Calibration Hairlines -->
   <g stroke="#1E1D1B" stroke-width="1">
-    <line x1="386" y1="82" x2="386" y2="330"/>
-    <line x1="502" y1="82" x2="502" y2="330"/>
-    <line x1="618" y1="82" x2="618" y2="330"/>
-    <line x1="734" y1="82" x2="734" y2="330"/>
+    <line x1="392" y1="82" x2="392" y2="330"/>
+    <line x1="514" y1="82" x2="514" y2="330"/>
+    <line x1="636" y1="82" x2="636" y2="330"/>
+    <line x1="758" y1="82" x2="758" y2="330"/>
   </g>
 
-  <!-- Row 1: Vanilla xcodebuild (143.16s / 150s * 580 = 553.5px) -->
-  <text x="28" y="110" fill="#A8A49B" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif" font-size="13" font-weight="600">Vanilla xcodebuild</text>
-  <text x="28" y="127" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10.5">Cold baseline, full compile</text>
-  <rect x="270" y="103" width="554" height="20" fill="#3D3B37"/>
-  <text x="932" y="112" text-anchor="end" fill="#A8A49B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="13" font-weight="600">143.16s</text>
+  <!-- Row 1: Vanilla Clean Release Archive (904.83s / 950s * 580 = 552.4px) -->
+  <text x="28" y="110" fill="#A8A49B" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif" font-size="13" font-weight="600">Vanilla xcodebuild archive</text>
+  <text x="28" y="127" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10.5">334 targets, 15m 05s cold baseline</text>
+  <rect x="270" y="103" width="552" height="20" fill="#3D3B37"/>
+  <text x="932" y="112" text-anchor="end" fill="#A8A49B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="13" font-weight="600">904.83s</text>
   <text x="932" y="127" text-anchor="end" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">1.00x</text>
   <line x1="0" y1="144" x2="960" y2="144" stroke="#2A2926"/>
 
-  <!-- Row 2: Remote Cache Hub TCP (56.82s / 150s * 580 = 219.7px) -->
-  <text x="28" y="172" fill="#F4F2ED" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif" font-size="13" font-weight="600">Remote Cache Hub (TCP)</text>
-  <text x="28" y="189" fill="#8A867D" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10.5">0 B local cache, 1.40 GB pull</text>
-  <rect x="270" y="165" width="220" height="20" fill="#D8D4CB"/>
-  <text x="932" y="174" text-anchor="end" fill="#F4F2ED" font-family="'IBM Plex Mono', Menlo, monospace" font-size="13" font-weight="600">56.82s</text>
-  <text x="932" y="189" text-anchor="end" fill="#A8A49B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">-60.3%</text>
+  <!-- Row 2: Naive DerivedData CAS Only (690.97s / 950s * 580 = 421.9px) -->
+  <text x="28" y="172" fill="#A8A49B" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif" font-size="13" font-weight="600">Naive CAS (In-DerivedData)</text>
+  <text x="28" y="189" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10.5">11 GB rematerialize + 481s discovery</text>
+  <rect x="270" y="165" width="422" height="20" fill="#7A766E"/>
+  <text x="932" y="174" text-anchor="end" fill="#A8A49B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="13" font-weight="600">690.97s</text>
+  <text x="932" y="189" text-anchor="end" fill="#8A867D" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">-23.6%</text>
   <line x1="0" y1="206" x2="960" y2="206" stroke="#2A2926"/>
 
-  <!-- Row 3: Local L1 NVMe CAS (49.58s / 150s * 580 = 191.7px) -->
-  <text x="28" y="234" fill="#F4F2ED" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif" font-size="13" font-weight="600">Local L1 NVMe CAS</text>
-  <text x="28" y="251" fill="#8A867D" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10.5">APFS clonefile(2) zero-copy</text>
-  <rect x="270" y="227" width="192" height="20" fill="#D9381E"/>
-  <text x="932" y="236" text-anchor="end" fill="#F4F2ED" font-family="'IBM Plex Mono', Menlo, monospace" font-size="13" font-weight="600">49.58s</text>
-  <text x="932" y="251" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10" font-weight="600">-65.4%</text>
+  <!-- Row 3: HyperSwiftBuild v0.3.0 Clean Archive (234.47s / 950s * 580 = 143.1px) -->
+  <text x="28" y="234" fill="#F4F2ED" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif" font-size="13" font-weight="700">HyperSwiftBuild v0.3.0 Clean</text>
+  <text x="28" y="251" fill="#8A867D" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10.5">3m 54s, L1 mmap CAS + WMO graph</text>
+  <rect x="270" y="227" width="143" height="20" fill="#D9381E"/>
+  <text x="932" y="236" text-anchor="end" fill="#F4F2ED" font-family="'IBM Plex Mono', Menlo, monospace" font-size="13" font-weight="700">234.47s</text>
+  <text x="932" y="251" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10" font-weight="700">-74.1%</text>
   <line x1="0" y1="268" x2="960" y2="268" stroke="#2A2926"/>
 
-  <!-- Row 4: 3x Multi-Tenant Concurrent Runner (29.46s / 150s * 580 = 113.9px) -->
-  <text x="28" y="296" fill="#F4F2ED" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif" font-size="13" font-weight="700">3x Multi-Tenant Runner</text>
-  <text x="28" y="313" fill="#8A867D" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10.5">3 clean builds in 88.38s (0 swap)</text>
-  <rect x="270" y="289" width="114" height="20" fill="#EB472B"/>
-  <text x="932" y="298" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="13" font-weight="700">29.46s</text>
-  <text x="932" y="313" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10" font-weight="700">4.86x</text>
+  <!-- Row 4: 3x Multi-Tenant Effective Slot Time (126.7s / 950s * 580 = 77.4px) -->
+  <text x="28" y="296" fill="#F4F2ED" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif" font-size="13" font-weight="700">Multi-Tenant CI Throughput</text>
+  <text x="28" y="313" fill="#8A867D" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10.5">-86.7% CPU burn (9,260s -&gt; 1,229s)</text>
+  <rect x="270" y="289" width="77" height="20" fill="#EB472B"/>
+  <text x="932" y="298" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="13" font-weight="700">3.86x</text>
+  <text x="932" y="313" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10" font-weight="700">7.54x CPU</text>
   <line x1="0" y1="330" x2="960" y2="330" stroke="#2A2926"/>
 
   <!-- Bottom 4 Hairline Ledger Cells -->
@@ -66,19 +66,19 @@
   <line x1="480" y1="330" x2="480" y2="440" stroke="#2A2926"/>
   <line x1="720" y1="330" x2="720" y2="440" stroke="#2A2926"/>
 
-  <text x="28" y="360" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">SWIFTCOMPILE (864 TASKS)</text>
-  <text x="28" y="392" fill="#F4F2ED" font-family="'IBM Plex Mono', Menlo, monospace" font-size="17" font-weight="600">582.3s -&gt; 11.5s</text>
-  <text x="28" y="416" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="11" font-weight="600">-98.0% CPU TIME</text>
+  <text x="28" y="360" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">CLEAN RELEASE ARCHIVE</text>
+  <text x="28" y="392" fill="#F4F2ED" font-family="'IBM Plex Mono', Menlo, monospace" font-size="17" font-weight="600">15m 05s -&gt; 3m 54s</text>
+  <text x="28" y="416" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="11" font-weight="600">-74.1% WALL TIME (3.86x)</text>
 
-  <text x="268" y="360" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">COMPILEC (1,099 TASKS)</text>
-  <text x="268" y="392" fill="#F4F2ED" font-family="'IBM Plex Mono', Menlo, monospace" font-size="17" font-weight="600">424.2s -&gt; 5.2s</text>
-  <text x="268" y="416" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="11" font-weight="600">-98.8% CPU TIME</text>
+  <text x="268" y="360" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">TOTAL CPU COMPUTE</text>
+  <text x="268" y="392" fill="#F4F2ED" font-family="'IBM Plex Mono', Menlo, monospace" font-size="17" font-weight="600">9,260s -&gt; 1,229s</text>
+  <text x="268" y="416" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="11" font-weight="600">-86.7% CPU (7.54x EFFICIENCY)</text>
 
-  <text x="508" y="360" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">ASSETCATALOG (ACTOOL CAS)</text>
-  <text x="508" y="392" fill="#F4F2ED" font-family="'IBM Plex Mono', Menlo, monospace" font-size="17" font-weight="600">82.5s -&gt; 1.1s</text>
-  <text x="508" y="416" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="11" font-weight="600">-98.6% CPU TIME</text>
+  <text x="508" y="360" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">SINGLE-THREAD DISCOVERY</text>
+  <text x="508" y="392" fill="#F4F2ED" font-family="'IBM Plex Mono', Menlo, monospace" font-size="17" font-weight="600">481.1s -&gt; 0.0s</text>
+  <text x="508" y="416" fill="#EB472B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="11" font-weight="600">ELIMINATED VIA WMO GRAPH</text>
 
-  <text x="748" y="360" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">ACTION CACHE HIT RATE</text>
-  <text x="748" y="392" fill="#F4F2ED" font-family="'IBM Plex Mono', Menlo, monospace" font-size="17" font-weight="600">5,148 / 5,148</text>
-  <text x="748" y="416" fill="#A8A49B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="11" font-weight="500">100.0% DETERMINISTIC</text>
+  <text x="748" y="360" fill="#6E6B63" font-family="'IBM Plex Mono', Menlo, monospace" font-size="10">CACHE HIT DETERMINISM</text>
+  <text x="748" y="392" fill="#F4F2ED" font-family="'IBM Plex Mono', Menlo, monospace" font-size="17" font-weight="600">3,649 / 3,649</text>
+  <text x="748" y="416" fill="#A8A49B" font-family="'IBM Plex Mono', Menlo, monospace" font-size="11" font-weight="500">100.0% + 85/85 RESOURCES</text>
 </svg>

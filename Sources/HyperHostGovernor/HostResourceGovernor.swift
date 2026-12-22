@@ -117,9 +117,16 @@ public actor HostResourceGovernor {
         @unknown default: thermalFactor = 0.85
         }
 
-        // Memory ceiling: each active `swift-frontend` / `clang` compile worker needs ~550 MB safe headroom to avoid swap
-        let memorySafeTotalWorkers = max(2, hw.availableMemoryMB / 550)
-        let hostSafeTotalWorkers = max(2, min(Int((Double(baseComputeSlots) * 1.15 * thermalFactor).rounded()), memorySafeTotalWorkers))
+        // Memory ceiling: include unified APFS file-cache reclaimable headroom when a single build owns the host,
+        // and enforce conservative per-worker RAM budgets when multiple tenant builds run concurrently.
+        let effectiveMemoryMB = newConcurrentCount == 1
+            ? max(hw.availableMemoryMB, Int(Double(hw.totalMemoryMB) * 0.65))
+            : max(hw.availableMemoryMB, Int(Double(hw.totalMemoryMB) * 0.45))
+        let memorySafeTotalWorkers = max(2, effectiveMemoryMB / 550)
+        let targetComputeWorkers = newConcurrentCount == 1
+            ? max(hw.totalPhysicalCores, Int((Double(baseComputeSlots) * 1.15 * thermalFactor).rounded()))
+            : Int((Double(baseComputeSlots) * 1.15 * thermalFactor).rounded())
+        let hostSafeTotalWorkers = max(2, min(targetComputeWorkers, memorySafeTotalWorkers))
 
         // Fairly partition host capacity across concurrent builds with slight over-subscription (1.2x)
         // because I/O and CAS cache hits leave gaps between active frontend compile bursts.

@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HyperSwiftBuild - 143.2s to 49.6s Clean Xcode Builds</title>
-  <meta name="description" content="Cut clean Xcode builds from 143.16s down to 49.58s (-65.4%) and up to -72.9% across checkouts with zero .xcodeproj changes. Built in Swift 6 on LLVM CAS and APFS clonefile(2).">
-  <meta property="og:title" content="HyperSwiftBuild - 143.2s to 49.6s Clean Xcode Builds (-65.4%)">
-  <meta property="og:description" content="Zero-migration LLVM CAS, actool/ibtool caching, and multi-tenant build governor for Xcode. 5,148/5,148 (100%) clean-build cache hit rate.">
+  <title>HyperSwiftBuild - 15m 05s to 3m 54s Clean Xcode Archives (-74.1%)</title>
+  <meta name="description" content="Cut 334-target clean Xcode Release archives from 904.83s (15m 05s) down to 234.47s (3m 54s, -74.1%, 3.86x faster) with zero .xcodeproj changes. Built in Swift 6 on LLVM CAS and APFS clonefile(2).">
+  <meta property="og:title" content="HyperSwiftBuild - 15m 05s to 3m 54s Clean Xcode Archives (-74.1%)">
+  <meta property="og:description" content="Zero-migration LLVM CAS, actool/ibtool caching, WMO graph optimization, and multi-tenant build governor for Xcode. 3,649/3,649 (100%) clean archive cache hit rate.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://froloth.github.io/HyperSwiftBuild/">
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
@@ -26,7 +26,7 @@
           <span></span><span></span><span></span>
         </span>
         <span class="wordmark-title">HyperSwiftBuild</span>
-        <span class="wordmark-ver">0.2.0</span>
+        <span class="wordmark-ver">0.3.0</span>
       </a>
 
       <nav class="site-nav" aria-label="Primary">
@@ -65,11 +65,11 @@
         <div class="hero-top-grid">
           <div class="hero-headline-col">
             <h1 class="display-title">
-              <span class="en-only">2m 23s clean builds, finished in <em class="serif-italic">49 seconds.</em></span>
-              <span class="ko-only">2분 23초 걸리던 클린 빌드,<br><span class="ko-vermilion">49초</span> 만에 끝납니다.</span>
+              <span class="en-only">15m 05s clean archives, finished in <em class="serif-italic">3m 54s.</em></span>
+              <span class="ko-only">15분 05초 걸리던 클린 아카이브,<br><span class="ko-vermilion">3분 54초</span> 만에 끝납니다.</span>
             </h1>
-            <p class="editorial-dek" data-en="Prepend hyperbuild build -- to your existing xcodebuild command. Native Swift 6 LLVM CAS, single-threaded actool/ibtool caching, and APFS clonefile(2) zero-copy eliminate up to 72.9% of clean wall-clock build time with zero project changes." data-ko="기존 xcodebuild 명령 앞에 hyperbuild build -- 만 붙이면 됩니다. 프로젝트 설정 수정 한 줄 없이 Xcode 내부 LLVM CAS와 단일 스레드 actool/ibtool 캐시, APFS 제로카피 복원이 결합되어 클린 빌드 시간을 최대 72.9% 도려냅니다.">
-              Prepend hyperbuild build -- to your existing xcodebuild command. Native Swift 6 LLVM CAS, single-threaded actool/ibtool caching, and APFS clonefile(2) zero-copy eliminate up to 72.9% of clean wall-clock build time with zero project changes.
+            <p class="editorial-dek" data-en="Prepend hyperbuild build -- to your existing xcodebuild command. Persistent L1 LLVM CAS outside DerivedData, WMO task-graph acceleration, actool/ibtool caching, and APFS clonefile(2) eliminate 74.1% of 334-target Release archive wall-clock time with zero project changes." data-ko="기존 xcodebuild 명령 앞에 hyperbuild build -- 만 붙이면 됩니다. DerivedData 외부 영속 L1 LLVM CAS, 단일 스레드 탐색 병목(481초)을 제거하는 WMO 그래프 가속, actool/ibtool 통합 캐시가 결합되어 334개 타겟 Release 클린 아카이브 시간을 74.1%(3.86배) 도려냅니다.">
+              Prepend hyperbuild build -- to your existing xcodebuild command. Persistent L1 LLVM CAS outside DerivedData, WMO task-graph acceleration, actool/ibtool caching, and APFS clonefile(2) eliminate 74.1% of 334-target Release archive wall-clock time with zero project changes.
             </p>
           </div>
 
@@ -90,7 +90,7 @@
 
             <div class="hero-links-row">
               <a class="action-solid" href="https://github.com/Froloth/HyperSwiftBuild/releases/latest" target="_blank" rel="noopener">
-                <span data-en="Download v0.2.0 (macOS arm64)" data-ko="v0.2.0 바이너리 다운로드 (arm64)">Download v0.2.0 (macOS arm64)</span>
+                <span data-en="Download v0.3.0 (macOS arm64)" data-ko="v0.3.0 바이너리 다운로드 (arm64)">Download v0.3.0 (macOS arm64)</span>
                 <span aria-hidden="true">&#8594;</span>
               </a>
               <a class="action-plain" href="#telemetry">
@@ -104,17 +104,17 @@
         <div class="hero-timeboard" aria-label="Measured clean build time reduction">
           <div class="timeboard-head">
             <div class="tb-switcher" role="tablist" aria-label="Measured projects">
-              <button type="button" class="tb-tab active" data-hero-wk="enterprise">
-                <span class="tb-tab-title" data-en="71-Project Enterprise iOS" data-ko="대형 iOS (71개 프로젝트)">71-Project Enterprise iOS</span>
+              <button type="button" class="tb-tab active" data-hero-wk="archive334">
+                <span class="tb-tab-title" data-en="334-Target Release Archive" data-ko="334개 타겟 Release Archive">334-Target Release Archive</span>
+                <span class="tb-tab-delta tabular">-74.1%</span>
+              </button>
+              <button type="button" class="tb-tab" data-hero-wk="enterprise">
+                <span class="tb-tab-title" data-en="71-Project Debug Build" data-ko="71개 프로젝트 Debug 빌드">71-Project Debug Build</span>
                 <span class="tb-tab-delta tabular">-65.4%</span>
               </button>
               <button type="button" class="tb-tab" data-hero-wk="multiplatform">
                 <span class="tb-tab-title" data-en="iOS + watchOS App" data-ko="iOS + watchOS 멀티타겟">iOS + watchOS App</span>
                 <span class="tb-tab-delta tabular">-72.9%</span>
-              </button>
-              <button type="button" class="tb-tab" data-hero-wk="swiftpm">
-                <span class="tb-tab-title" data-en="macOS SwiftPM (15 Schemes)" data-ko="macOS SwiftPM (15개 스킴)">macOS SwiftPM (15 Schemes)</span>
-                <span class="tb-tab-delta tabular">-47.2%</span>
               </button>
             </div>
 
@@ -468,17 +468,17 @@
             <div class="control-block">
               <div class="control-label" data-en="REFERENCE WORKLOAD" data-ko="기준 프로젝트 규모">REFERENCE WORKLOAD</div>
               <div class="workload-tabs">
-                <button type="button" class="wk-tab active" data-workload="enterprise">
-                  <span class="wk-name" data-en="71-Project iOS Workspace" data-ko="71개 프로젝트 대형 iOS">71-Project iOS Workspace</span>
+                <button type="button" class="wk-tab active" data-workload="archive334">
+                  <span class="wk-name" data-en="334-Target Release Archive" data-ko="334개 타겟 Release Archive">334-Target Release Archive</span>
+                  <span class="wk-meta tabular">904.8s &#8594; 234.5s</span>
+                </button>
+                <button type="button" class="wk-tab" data-workload="enterprise">
+                  <span class="wk-name" data-en="71-Project Debug Build" data-ko="71개 프로젝트 Debug 빌드">71-Project Debug Build</span>
                   <span class="wk-meta tabular">143.2s &#8594; 49.6s</span>
                 </button>
                 <button type="button" class="wk-tab" data-workload="multiplatform">
                   <span class="wk-name" data-en="iOS + watchOS Project" data-ko="iOS + watchOS 멀티타겟">iOS + watchOS Project</span>
                   <span class="wk-meta tabular">12.8s &#8594; 3.5s</span>
-                </button>
-                <button type="button" class="wk-tab" data-workload="swiftpm">
-                  <span class="wk-name" data-en="SwiftPM Multi-Package" data-ko="SwiftPM 멀티패키지">SwiftPM Multi-Package</span>
-                  <span class="wk-meta tabular">14.7s &#8594; 7.8s</span>
                 </button>
               </div>
             </div>
@@ -583,7 +583,7 @@
       <div class="colophon-meta">
         <div class="colophon-links">
           <a href="https://github.com/Froloth/HyperSwiftBuild">Repository</a>
-          <a href="https://github.com/Froloth/HyperSwiftBuild/releases/tag/v0.2.0">Release v0.2.0</a>
+          <a href="https://github.com/Froloth/HyperSwiftBuild/releases/tag/v0.3.0">Release v0.3.0</a>
           <a href="https://github.com/Froloth/homebrew-tap">Homebrew Tap</a>
           <a href="https://github.com/Froloth">Froloth</a>
         </div>

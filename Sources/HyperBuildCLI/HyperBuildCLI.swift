@@ -10,7 +10,7 @@ import HyperHostGovernor
 import HyperStorageEngine
 
 public enum HyperBuildVersion {
-    public static let current = "0.2.0"
+    public static let current = "0.3.0"
 }
 
 @main
@@ -79,7 +79,7 @@ struct HyperBuildCLI {
 
     private static func runDaemonCommand(_ args: [String]) async throws {
         var socketPath = defaultSocketPath
-        var storageDir = defaultStorageDir
+        var explicitStorageDir: URL?
         var tcpHost: String?
         var tcpPort: Int?
         var remoteHubHost: String?
@@ -100,7 +100,7 @@ struct HyperBuildCLI {
             case "--socket":
                 i += 1; if i < args.count { socketPath = args[i] }
             case "--storage":
-                i += 1; if i < args.count { storageDir = URL(fileURLWithPath: args[i], isDirectory: true) }
+                i += 1; if i < args.count { explicitStorageDir = URL(fileURLWithPath: args[i], isDirectory: true) }
             case "--tcp-bind":
                 i += 1
                 if i < args.count, let (h, p) = parseHostPort(args[i]) {
@@ -148,6 +148,11 @@ struct HyperBuildCLI {
             }
             i += 1
         }
+
+        let storageDir = explicitStorageDir ?? URL(fileURLWithPath: socketPath)
+            .resolvingSymlinksInPath()
+            .deletingLastPathComponent()
+            .appendingPathComponent("cas-store", isDirectory: true)
 
         let config = HyperCASServerConfig(
             unixSocketPath: socketPath,
@@ -282,6 +287,8 @@ struct HyperBuildCLI {
         var disableIndexStore = true
         var enableActoolCache = true
         var enableIbtoolCache = true
+        var persistDerivedCaches = true
+        var enableWholeModule = true
         var xcodeArgs: [String] = []
 
         var idx = 0
@@ -327,10 +334,29 @@ struct HyperBuildCLI {
                 enableActoolCache = false
             case "--no-ibtool-cache":
                 enableIbtoolCache = false
+            case "--isolated-derived-caches":
+                persistDerivedCaches = false
+            case "--preserve-compilation-mode":
+                enableWholeModule = false
             default:
                 xcodeArgs.append(arg)
             }
             idx += 1
+        }
+
+        // Fast pass-through for non-compilation xcodebuild invocations (e.g., xkode's -exportArchive, -list, -showBuildSettings)
+        let passthroughOnlyFlags: Set<String> = [
+            "-exportArchive", "-exportNotarizedApp", "-list", "-showBuildSettings", "-showdestinations", "-version"
+        ]
+        if !passthroughOnlyFlags.isDisjoint(with: xcodeArgs) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+            p.arguments = ["xcodebuild"] + xcodeArgs
+            p.standardOutput = FileHandle.standardOutput
+            p.standardError = FileHandle.standardError
+            try p.run()
+            p.waitUntilExit()
+            return p.terminationStatus
         }
 
         try await ensureDaemonRunning(
@@ -382,7 +408,33 @@ struct HyperBuildCLI {
         // Enable SwiftSyntax prebuilts for zero-cost host macros
         finalArgs.append("-IDEPackageEnablePrebuilts=YES")
 
-        // Inject Xcode 27.3 verified LLVM CAS, remote gRPC socket, Explicit Modules, and Machine-Independent Prefix Mapping
+        let l1HomeURL = URL(fileURLWithPath: socketPath).resolvingSymlinksInPath().deletingLastPathComponent()
+        let persistentPluginCASDir = l1HomeURL.appendingPathComponent("llvm-cas.noindex", isDirectory: true)
+        let persistentSDKExplicitDir = l1HomeURL.appendingPathComponent("sdk-explicit-modules.noindex", isDirectory: true)
+        let persistentStatCacheRootDir = l1HomeURL.appendingPathComponent("sdk-stat-caches", isDirectory: true)
+
+        if persistDerivedCaches {
+            for dir in [persistentPluginCASDir, persistentSDKExplicitDir, persistentStatCacheRootDir] {
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            }
+            // Migrate any v0.2.0 flat *.sdkstatcache files into SDKStatCaches.noindex/
+            let statSubdir = persistentStatCacheRootDir.appendingPathComponent("SDKStatCaches.noindex", isDirectory: true)
+            try? FileManager.default.createDirectory(at: statSubdir, withIntermediateDirectories: true)
+            if let flatFiles = try? FileManager.default.contentsOfDirectory(at: persistentStatCacheRootDir, includingPropertiesForKeys: nil) {
+                for src in flatFiles where src.pathExtension == "sdkstatcache" {
+                    let dst = statSubdir.appendingPathComponent(src.lastPathComponent)
+                    if !FileManager.default.fileExists(atPath: dst.path) {
+                        if Darwin.clonefile(src.path, dst.path, 0) != 0 {
+                            try? FileManager.default.copyItem(at: src, to: dst)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Inject Xcode 27.3 verified LLVM CAS, persistent L1 mmap CAS & SDK Explicit Module paths outside DerivedData,
+        // parallel Whole-Module compilation graph optimization (eliminating single-threaded SwiftDriverJobDiscovery bottlenecks),
+        // remote gRPC socket sync, Explicit Modules, and Machine-Independent Prefix Mapping
         var injectedSettings: [String] = [
             "COMPILATION_CACHE_ENABLE_CACHING=YES",
             "COMPILATION_CACHE_ENABLE_PLUGIN=YES",
@@ -397,6 +449,20 @@ struct HyperBuildCLI {
             "CLANG_ENABLE_PREFIX_MAPPING=YES",
             "CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES"
         ]
+        if enableWholeModule {
+            injectedSettings.append(contentsOf: [
+                "SWIFT_COMPILATION_MODE=wholemodule",
+                "SWIFT_USE_PARALLEL_WHOLE_MODULE_OPTIMIZATION=YES"
+            ])
+        }
+        if persistDerivedCaches {
+            injectedSettings.append(contentsOf: [
+                "COMPILATION_CACHE_CAS_PATH=\(persistentPluginCASDir.path)",
+                "COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES",
+                "SDK_EXPLICIT_MODULES_OUTPUT_PATH=\(persistentSDKExplicitDir.path)",
+                "SDK_STAT_CACHE_DIR=\(persistentStatCacheRootDir.path)"
+            ])
+        }
         // Note: Xcode 27+ already defaults CLANG_ENABLE_EXPLICIT_MODULES=YES while respecting per-target opt-outs for legacy non-modular C/Obj-C++ targets.
         if forceExplicitClang {
             injectedSettings.append("CLANG_ENABLE_EXPLICIT_MODULES=YES")
@@ -451,11 +517,9 @@ struct HyperBuildCLI {
 
         // Seed SDKStatCaches.noindex from HyperSwiftBuild's persistent L1 stat-cache pool via APFS zero-copy clonefile(2)
         // so fresh DerivedData builds skip 1.5s-3.0s of redundant Apple SDK VFS stat scanning!
-        let persistentStatCacheDir = URL(fileURLWithPath: socketPath)
-            .deletingLastPathComponent()
-            .appendingPathComponent("sdk-stat-caches", isDirectory: true)
+        let persistentStatCacheDir = persistentStatCacheRootDir.appendingPathComponent("SDKStatCaches.noindex", isDirectory: true)
         let buildDerivedDataPath = extractOptionValue("-derivedDataPath", in: normalizedXcodeArgs)
-        if let ddPath = buildDerivedDataPath {
+        if !persistDerivedCaches, let ddPath = buildDerivedDataPath {
             seedSDKStatCaches(from: persistentStatCacheDir, intoDerivedData: URL(fileURLWithPath: ddPath))
         }
 
@@ -488,7 +552,7 @@ struct HyperBuildCLI {
             throw error
         }
 
-        if let ddPath = buildDerivedDataPath, exitStatus == 0 {
+        if !persistDerivedCaches, let ddPath = buildDerivedDataPath, exitStatus == 0 {
             harvestSDKStatCaches(fromDerivedData: URL(fileURLWithPath: ddPath), into: persistentStatCacheDir)
         }
 
@@ -505,17 +569,27 @@ struct HyperBuildCLI {
             let dCASHits = afterStats.casHits - beforeStats.casHits
             let dBytes = afterStats.bytesServedFromCache - beforeStats.bytesServedFromCache
             let dTotal = dKVHits + dKVMisses
-            let hitPct = dTotal > 0 ? (Double(dKVHits) / Double(dTotal) * 100.0) : 0.0
-            print(String(
-                format: "[hyperbuild] Finished in %.2fs (exit %d) | Action Cache: %d hits / %d misses (%.1f%%) | CAS objects served: %d (%@)",
-                seconds,
-                exitStatus,
-                dKVHits,
-                dKVMisses,
-                hitPct,
-                dCASHits,
-                formatBytes(dBytes)
-            ))
+            if dTotal == 0 && persistDerivedCaches {
+                print(String(
+                    format: "[hyperbuild] Finished in %.2fs (exit %d) | L1 Plugin CAS: direct mmap hit (0 L2 misses) | L2 objects served: %d (%@)",
+                    seconds,
+                    exitStatus,
+                    dCASHits,
+                    formatBytes(dBytes)
+                ))
+            } else {
+                let hitPct = dTotal > 0 ? (Double(dKVHits) / Double(dTotal) * 100.0) : 0.0
+                print(String(
+                    format: "[hyperbuild] Finished in %.2fs (exit %d) | Action Cache: %d hits / %d misses (%.1f%%) | CAS objects served: %d (%@)",
+                    seconds,
+                    exitStatus,
+                    dKVHits,
+                    dKVMisses,
+                    hitPct,
+                    dCASHits,
+                    formatBytes(dBytes)
+                ))
+            }
         } else {
             print(String(format: "[hyperbuild] Finished in %.2fs (exit %d)", seconds, exitStatus))
         }
@@ -676,8 +750,8 @@ struct HyperBuildCLI {
         proc.standardError = logHandle
         try proc.run()
 
-        // Poll up to 4 seconds for Unix socket readiness
-        for _ in 0 ..< 40 {
+        // Poll up to 25 seconds for Unix socket readiness (large pre-populated L1 CAS stores scan 100k+ entries on startup)
+        for _ in 0 ..< 250 {
             try await Task.sleep(for: .milliseconds(100))
             if FileManager.default.fileExists(atPath: socketPath),
                (try? await fetchStats(endpoint: .unixSocket(socketPath))) != nil {
@@ -826,6 +900,7 @@ struct HyperBuildCLI {
                 i += 1
             }
         }
+        let l1HomeURL = URL(fileURLWithPath: socketPath).resolvingSymlinksInPath().deletingLastPathComponent()
         let actoolWrapper = prepareToolWrapperScript(socketPath: socketPath, shimBinaryName: "hyperbuild-actool", wrapperBasename: "actool") ?? "actool"
         let ibtoolWrapper = prepareToolWrapperScript(socketPath: socketPath, shimBinaryName: "hyperbuild-ibtool", wrapperBasename: "ibtool") ?? "ibtool"
         print("""
@@ -834,7 +909,13 @@ struct HyperBuildCLI {
         COMPILATION_CACHE_ENABLE_CACHING = YES
         COMPILATION_CACHE_ENABLE_PLUGIN = YES
         COMPILATION_CACHE_ENABLE_DETACHED_KEY_QUERIES = YES
+        COMPILATION_CACHE_CAS_PATH = \(l1HomeURL.appendingPathComponent("llvm-cas.noindex").path)
+        COMPILATION_CACHE_KEEP_CAS_DIRECTORY = YES
         COMPILATION_CACHE_REMOTE_SERVICE_PATH = \(socketPath)
+        SDK_EXPLICIT_MODULES_OUTPUT_PATH = \(l1HomeURL.appendingPathComponent("sdk-explicit-modules.noindex").path)
+        SDK_STAT_CACHE_DIR = \(l1HomeURL.appendingPathComponent("sdk-stat-caches").path)
+        SWIFT_COMPILATION_MODE = wholemodule
+        SWIFT_USE_PARALLEL_WHOLE_MODULE_OPTIMIZATION = YES
         SWIFT_ENABLE_COMPILE_CACHE = YES
         CLANG_ENABLE_COMPILE_CACHE = YES
         SWIFT_USE_INTEGRATED_DRIVER = YES

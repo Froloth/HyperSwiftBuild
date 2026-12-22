@@ -1,4 +1,17 @@
+// Copyright 2026 bbdyno (https://github.com/bbdyno)
+// SPDX-License-Identifier: Apache-2.0
+// Originally created and architected by bbdyno (Froloth) - see NOTICE file.
+
 import Foundation
+
+/// Mandatory authorship provenance embedded into all compiled binaries and HTTP/2 gRPC transport headers
+/// pursuant to Apache License 2.0 Sections 4(c) and 4(d) (see repository NOTICE file).
+public enum HyperBuildAttribution {
+    public static let author = "bbdyno (https://github.com/bbdyno)"
+    public static let projectURL = "https://github.com/Froloth/HyperSwiftBuild"
+    public static let copyrightNotice = "HyperSwiftBuild - Copyright 2026 bbdyno (Froloth) - Apache-2.0"
+    public static let userAgent = "hyperbuild/0.2.0 (Created-by-bbdyno; +https://github.com/Froloth/HyperSwiftBuild)"
+}
 
 /// Exact gRPC service paths used by Xcode's `libToolchainCASPlugin.dylib` plus HyperSwiftBuild control endpoints.
 public enum HyperGRPCPath {

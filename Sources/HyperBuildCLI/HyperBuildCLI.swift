@@ -1,3 +1,7 @@
+// Copyright 2026 bbdyno (https://github.com/bbdyno)
+// SPDX-License-Identifier: Apache-2.0
+// Originally created and architected by bbdyno (Froloth) - see NOTICE file.
+
 import Darwin
 import Foundation
 import HyperCASDaemon
@@ -57,6 +61,7 @@ struct HyperBuildCLI {
                 runXcodeConfigCommand(Array(args.dropFirst()))
             case "version", "--version", "-v":
                 print("hyperbuild \(HyperBuildVersion.current) (arm64-apple-macosx, LLVM CAS v1 + DistributedCluster)")
+                print(HyperBuildAttribution.copyrightNotice)
             case "help", "--help", "-h":
                 printUsage()
             default:

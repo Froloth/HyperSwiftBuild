@@ -1,3 +1,7 @@
+// Copyright 2026 bbdyno (https://github.com/bbdyno)
+// SPDX-License-Identifier: Apache-2.0
+// Originally created and architected by bbdyno (Froloth) - see NOTICE file.
+
 import CryptoKit
 import Darwin
 import Foundation
@@ -103,6 +107,7 @@ public final class HyperGRPCClient: Sendable {
             (":path", path),
             (":authority", authority),
             ("content-type", "application/grpc"),
+            ("user-agent", HyperBuildAttribution.userAgent),
             ("te", "trailers")
         ]
         if let bearerToken, !bearerToken.isEmpty {

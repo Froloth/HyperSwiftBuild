@@ -1,3 +1,7 @@
+// Copyright 2026 bbdyno (https://github.com/bbdyno)
+// SPDX-License-Identifier: Apache-2.0
+// Originally created and architected by bbdyno (Froloth) - see NOTICE file.
+
 import CryptoKit
 import Darwin
 import Foundation

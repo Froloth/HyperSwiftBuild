@@ -1,3 +1,7 @@
+// Copyright 2026 bbdyno (https://github.com/bbdyno)
+// SPDX-License-Identifier: Apache-2.0
+// Originally created and architected by bbdyno (Froloth) - see NOTICE file.
+
 import Foundation
 import HyperCASProtocol
 import HyperDistributedMesh
@@ -484,7 +488,8 @@ private final class GRPCStreamServerHandler: ChannelInboundHandler, @unchecked S
     private static func writeGRPCSuccess(channel: Channel, framedBody: Data) {
         let headers = HPACKHeaders([
             (":status", "200"),
-            ("content-type", "application/grpc")
+            ("content-type", "application/grpc"),
+            ("server", HyperBuildAttribution.userAgent)
         ])
         channel.write(HTTP2Frame.FramePayload.headers(.init(headers: headers, endStream: false)), promise: nil)
 

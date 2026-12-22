@@ -14,7 +14,7 @@ Xcode 내장 **LLVM Content-Addressable Storage (`libToolchainCASPlugin.dylib`)*
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-1A1D24?style=flat-square&logo=apple)](#설치-방법)
 [![Xcode 26+](https://img.shields.io/badge/Xcode-26%2B%20%7C%2027-1A1D24?style=flat-square&logo=xcode)](#아키텍처)
 [![Swift 6](https://img.shields.io/badge/Swift-6.1%2B-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-D9381E?style=flat-square)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-D9381E?style=flat-square)](LICENSE)
 
 **[공식 웹사이트](https://froloth.github.io/HyperSwiftBuild/)** · **[실측 벤치마크](#검증된-클린-빌드-실측-벤치마크)** · **[설치 방법](#설치-방법)** · **[원격 Hub 및 CI 연동](#별도-네트워크-원격-ci-runner-및-로컬-개발자-연동)** · **[아키텍처](#아키텍처)** · **[릴리스 다운로드](https://github.com/Froloth/HyperSwiftBuild/releases)**
 
@@ -144,6 +144,6 @@ hyperbuild signature-hash Sources/MyCoreModule
 </table>
 <!-- CONTRIBUTORS:END -->
 
-## License
+## License & Attribution
 
-[GNU General Public License v3.0 (GPL-3.0)](LICENSE) 라이선스 하에 배포됩니다.
+[Apache License, Version 2.0](LICENSE) 라이선스 하에 배포됩니다. 라이선스 제4조(c) 및 제4조(d)항에 따라 소스 또는 바이너리를 수정하거나 재배포할 때는 각 파일의 저작권 고지와 [NOTICE](NOTICE) 파일의 원작자(**bbdyno**) 귀속 문구를 반드시 유지해야 합니다.

@@ -22,11 +22,11 @@ cp "$BIN_DIR/hyperbuild-ibtool" "$STAGE_DIR/bin/hyperbuild-ibtool"
 strip -x "$STAGE_DIR/bin/hyperbuild" "$STAGE_DIR/bin/hyperbuild-actool" "$STAGE_DIR/bin/hyperbuild-ibtool"
 codesign --force --sign - "$STAGE_DIR/bin/hyperbuild" "$STAGE_DIR/bin/hyperbuild-actool" "$STAGE_DIR/bin/hyperbuild-ibtool"
 
-cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/README.md" "$STAGE_DIR/"
+cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/NOTICE" "$ROOT_DIR/README.md" "$STAGE_DIR/"
 cp "$ROOT_DIR/deploy/"*.plist "$STAGE_DIR/deploy/"
 
 mkdir -p "$DIST_DIR"
-tar -C "$STAGE_DIR" -czf "$DIST_DIR/$ARCHIVE_NAME" bin deploy LICENSE README.md
+tar -C "$STAGE_DIR" -czf "$DIST_DIR/$ARCHIVE_NAME" bin deploy LICENSE NOTICE README.md
 rm -rf "$STAGE_DIR"
 
 (cd "$DIST_DIR" && shasum -a 256 "$ARCHIVE_NAME" > SHA256SUMS.txt)

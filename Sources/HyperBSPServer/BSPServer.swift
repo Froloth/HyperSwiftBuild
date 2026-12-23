@@ -77,7 +77,7 @@ public final class HyperBSPServer: @unchecked Sendable {
 
             let result: [String: Any] = [
                 "displayName": "HyperSwiftBuild BSP",
-                "version": "0.4.0",
+                "version": "0.5.0",
                 "bspVersion": "2.1.0",
                 "capabilities": [
                     "compileProvider": [

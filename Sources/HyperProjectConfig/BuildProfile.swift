@@ -10,6 +10,7 @@ import HyperCASProtocol
 public enum BuildProfile: String, Sendable, Codable, CaseIterable {
     case auto
     case ci
+    case fast
     case ide
     case agent
     case preview
@@ -83,6 +84,17 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
     public var disableIndexStore: Bool
     public var forceWholeModule: Bool
     public var enableParallelWMO: Bool
+    public var eagerModuleEmissionInWMO: Bool
+    public var validateClangModulesOnce: Bool
+    public var fuseBuildPhases: Bool
+    public var fastColdVerification: Bool
+    public var eagerLinking: Bool
+    public var skipLinkerDeduplication: Bool
+    public var skipDsymGeneration: Bool
+    public var skipAppIntentsMetadata: Bool
+    public var fuseBuildScriptPhases: Bool
+    public var adaptiveWMOThreads: Bool
+    public var distributedCompile: Bool
     public var enableActoolCache: Bool
     public var enableIbtoolCache: Bool
     public var persistDerivedCaches: Bool
@@ -93,8 +105,20 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
         disableIndexStore: Bool,
         forceWholeModule: Bool,
         enableParallelWMO: Bool,
+        eagerModuleEmissionInWMO: Bool = true,
+        validateClangModulesOnce: Bool = true,
+        fuseBuildPhases: Bool = true,
+        fastColdVerification: Bool = false,
+        eagerLinking: Bool = false,
+        skipLinkerDeduplication: Bool = false,
+        skipDsymGeneration: Bool = false,
+        skipAppIntentsMetadata: Bool = false,
+        fuseBuildScriptPhases: Bool = false,
+        adaptiveWMOThreads: Bool = false,
+        distributedCompile: Bool = false,
         enableActoolCache: Bool,
         enableIbtoolCache: Bool,
+        enablePersistDerivedCaches: Bool? = nil,
         persistDerivedCaches: Bool,
         reserveInteractiveCores: Int
     ) {
@@ -102,10 +126,33 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
         self.disableIndexStore = disableIndexStore
         self.forceWholeModule = forceWholeModule
         self.enableParallelWMO = enableParallelWMO
+        self.eagerModuleEmissionInWMO = eagerModuleEmissionInWMO
+        self.validateClangModulesOnce = validateClangModulesOnce
+        self.fuseBuildPhases = fuseBuildPhases
+        self.fastColdVerification = fastColdVerification
+        self.eagerLinking = eagerLinking
+        self.skipLinkerDeduplication = skipLinkerDeduplication
+        self.skipDsymGeneration = skipDsymGeneration
+        self.skipAppIntentsMetadata = skipAppIntentsMetadata
+        self.fuseBuildScriptPhases = fuseBuildScriptPhases
+        self.adaptiveWMOThreads = adaptiveWMOThreads
+        self.distributedCompile = distributedCompile
         self.enableActoolCache = enableActoolCache
         self.enableIbtoolCache = enableIbtoolCache
-        self.persistDerivedCaches = persistDerivedCaches
+        self.persistDerivedCaches = enablePersistDerivedCaches ?? persistDerivedCaches
         self.reserveInteractiveCores = reserveInteractiveCores
+    }
+
+    public mutating func applyFastColdOverrides() {
+        fastColdVerification = true
+        eagerModuleEmissionInWMO = true
+        validateClangModulesOnce = true
+        fuseBuildPhases = true
+        eagerLinking = true
+        skipLinkerDeduplication = true
+        skipDsymGeneration = true
+        skipAppIntentsMetadata = true
+        fuseBuildScriptPhases = true
     }
 
     public static func make(
@@ -115,19 +162,51 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
         let actool = config?.actoolCache ?? true
         let ibtool = config?.ibtoolCache ?? true
         let persist = config?.persistDerivedCaches ?? true
+        let cfgFast = config?.fastColdVerification ?? false
+        let cfgAdaptive = config?.adaptiveWMOThreads ?? false
+        let cfgDist = config?.distributedCompile ?? false
 
         switch profile {
         case .ci, .auto:
-            return ProfileSettingsPlan(
+            var p = ProfileSettingsPlan(
                 resolvedProfile: .ci,
                 disableIndexStore: !(config?.ideIndexStore ?? false),
                 forceWholeModule: true,
                 enableParallelWMO: true,
+                eagerModuleEmissionInWMO: true,
+                validateClangModulesOnce: true,
+                fuseBuildPhases: true,
+                adaptiveWMOThreads: cfgAdaptive,
+                distributedCompile: cfgDist,
                 enableActoolCache: actool,
                 enableIbtoolCache: ibtool,
                 persistDerivedCaches: persist,
                 reserveInteractiveCores: 0
             )
+            if cfgFast { p.applyFastColdOverrides() }
+            return p
+
+        case .fast:
+            // Maximum 0%-cache first-build throughput for local clean builds & PR verification:
+            // bypasses dsymutil (~110s), AppIntents metadata scan (~45s), ld deduplication, and serial linking!
+            var p = ProfileSettingsPlan(
+                resolvedProfile: .fast,
+                disableIndexStore: true,
+                forceWholeModule: true,
+                enableParallelWMO: true,
+                eagerModuleEmissionInWMO: true,
+                validateClangModulesOnce: true,
+                fuseBuildPhases: true,
+                adaptiveWMOThreads: cfgAdaptive,
+                distributedCompile: cfgDist,
+                enableActoolCache: actool,
+                enableIbtoolCache: ibtool,
+                persistDerivedCaches: persist,
+                reserveInteractiveCores: 0
+            )
+            p.applyFastColdOverrides()
+            return p
+
         case .ide:
             // Preserve IndexStore, incremental Debug compilation, and LLDB debuggability while sharing L1/L2 CAS!
             return ProfileSettingsPlan(
@@ -135,29 +214,45 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
                 disableIndexStore: false,
                 forceWholeModule: !(config?.preserveDebugIncremental ?? true),
                 enableParallelWMO: true,
+                eagerModuleEmissionInWMO: true,
+                validateClangModulesOnce: true,
+                fuseBuildPhases: true,
+                adaptiveWMOThreads: cfgAdaptive,
+                distributedCompile: cfgDist,
                 enableActoolCache: actool,
                 enableIbtoolCache: ibtool,
                 persistDerivedCaches: persist,
                 reserveInteractiveCores: 2
             )
+
         case .agent:
-            // Preserve incremental speed on single-target edits while avoiding index-store I/O unless requested
+            // Preserve incremental speed on single-target edits while accelerating linker & module validation
             return ProfileSettingsPlan(
                 resolvedProfile: .agent,
                 disableIndexStore: !(config?.agentKeepIndexStore ?? false),
                 forceWholeModule: false,
                 enableParallelWMO: true,
+                eagerModuleEmissionInWMO: true,
+                validateClangModulesOnce: true,
+                fuseBuildPhases: true,
+                skipLinkerDeduplication: true,
+                adaptiveWMOThreads: cfgAdaptive,
+                distributedCompile: cfgDist,
                 enableActoolCache: actool,
                 enableIbtoolCache: ibtool,
                 persistDerivedCaches: persist,
                 reserveInteractiveCores: 1
             )
+
         case .preview:
             return ProfileSettingsPlan(
                 resolvedProfile: .preview,
                 disableIndexStore: false,
                 forceWholeModule: false,
                 enableParallelWMO: false,
+                eagerModuleEmissionInWMO: false,
+                validateClangModulesOnce: true,
+                fuseBuildPhases: false,
                 enableActoolCache: false,
                 enableIbtoolCache: false,
                 persistDerivedCaches: persist,

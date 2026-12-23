@@ -11,11 +11,12 @@ Use `hyperbuild` (either via the built-in MCP server tools `hyperbuild_*` or the
 
 If connected to the `hyperbuild` MCP server, call these structured tools directly:
 - `hyperbuild_discover`: Inspect workspace/project/package containers, schemes, targets, and available iOS Simulators.
-- `hyperbuild_build`: Build a scheme/target with `HostResourceGovernor` slot leasing and concise error/fix-it output.
+- `hyperbuild_warmup`: Pre-warm Apple SDK Explicit Modules, SDKStatCaches, Clang modules, and external package dependencies into the shared CAS before first project build.
+- `hyperbuild_build`: Build a scheme/target with `HostResourceGovernor` slot leasing, optional `fast_cold: true` 0%-cache first-build acceleration, and concise error/fix-it output.
 - `hyperbuild_test`: Run targeted XCTest or Swift Testing suites (`only_testing: ["ModuleTests/Suite/testCase"]`).
 - `hyperbuild_impact_scan`: Scan Swift files/modules in `<10ms` (`SignatureCutoffScanner`) to check if `apiSignatureHashHex` changed or if edits are body-only (early-cutoff).
 - `hyperbuild_sandbox_clone`: Create a `<5ms`, zero-byte APFS Copy-on-Write workspace sandbox (`clonefile(2)`) for parallel subagents with 100% shared L1/L2 CAS cache hits.
-- `hyperbuild_telemetry`: Query CAS cache hit rate, active concurrent builds, available RAM, and thermal state.
+- `hyperbuild_telemetry`: Query CAS cache hit rate, L0 write-behind buffer stats, distributed RBE compile count, active concurrent builds, available RAM, and thermal state.
 
 ## 2. CLI Commands for Agents
 
@@ -24,6 +25,12 @@ When running via shell commands, always pass `--profile agent --format agent` so
 ```bash
 # Auto-detect container & default scheme in current repo
 hyperbuild build --profile agent --format agent
+
+# Maximum 0%-cache first-build speed (bypasses dsymutil, AppIntents metadata scan, and ld deduplication)
+hyperbuild build --profile fast --fast-cold --format agent
+
+# Pre-warm Apple SDK Explicit Modules & external dependencies before first build
+hyperbuild warmup --platforms macosx,iphonesimulator
 
 # Explicit workspace / scheme / destination
 hyperbuild build --profile agent --format agent -- \

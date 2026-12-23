@@ -297,7 +297,7 @@ struct IntegrationEcosystemTests {
         let listRespData = try #require(await mcp.handleMessageData(listReq))
         let listResult = try #require((try JSONSerialization.jsonObject(with: listRespData) as? [String: Any])?["result"] as? [String: Any])
         let tools = try #require(listResult["tools"] as? [[String: Any]])
-        #expect(tools.count == 6)
+        #expect(tools.count == 7)
 
         // 3. tools/call -> hyperbuild_impact_scan
         let scanCall = try JSONSerialization.data(withJSONObject: [

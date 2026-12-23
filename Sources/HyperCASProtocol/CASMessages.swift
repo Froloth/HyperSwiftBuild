@@ -10,7 +10,7 @@ public enum HyperBuildAttribution {
     public static let author = "bbdyno (https://github.com/bbdyno)"
     public static let projectURL = "https://github.com/Froloth/HyperSwiftBuild"
     public static let copyrightNotice = "HyperSwiftBuild - Copyright 2026 bbdyno (Froloth) - Apache-2.0"
-    public static let userAgent = "hyperbuild/0.4.0 (Created-by-bbdyno; +https://github.com/Froloth/HyperSwiftBuild)"
+    public static let userAgent = "hyperbuild/0.5.0 (Created-by-bbdyno; +https://github.com/Froloth/HyperSwiftBuild)"
 }
 
 /// Exact gRPC service paths used by Xcode's `libToolchainCASPlugin.dylib` plus HyperSwiftBuild control endpoints.
@@ -27,6 +27,8 @@ public enum HyperGRPCPath {
     public static let controlAcquireSlot = "/hyperbuild.control.v1.ControlService/AcquireSlot"
     public static let controlReleaseSlot = "/hyperbuild.control.v1.ControlService/ReleaseSlot"
     public static let controlRunGC = "/hyperbuild.control.v1.ControlService/RunGC"
+    public static let controlFlush = "/hyperbuild.control.v1.ControlService/Flush"
+    public static let controlDistributedCompile = "/hyperbuild.control.v1.ControlService/ExecuteDistributedCompile"
 }
 
 // MARK: - compilation_cache_service.cas.v1
@@ -652,6 +654,9 @@ public struct DaemonTelemetrySnapshot: Sendable, Codable, Equatable {
     public var evictedBytesTotal: Int64
     public var authEnabled: Bool
     public var l3ArchivePath: String?
+    public var writeBehindPendingOps: Int
+    public var writeBehindFlushedOps: Int
+    public var distributedCompileJobs: Int
 
     public init(
         kvHits: Int = 0,
@@ -678,7 +683,10 @@ public struct DaemonTelemetrySnapshot: Sendable, Codable, Equatable {
         evictedBlobsTotal: Int = 0,
         evictedBytesTotal: Int64 = 0,
         authEnabled: Bool = false,
-        l3ArchivePath: String? = nil
+        l3ArchivePath: String? = nil,
+        writeBehindPendingOps: Int = 0,
+        writeBehindFlushedOps: Int = 0,
+        distributedCompileJobs: Int = 0
     ) {
         self.kvHits = kvHits
         self.kvMisses = kvMisses
@@ -705,6 +713,19 @@ public struct DaemonTelemetrySnapshot: Sendable, Codable, Equatable {
         self.evictedBytesTotal = evictedBytesTotal
         self.authEnabled = authEnabled
         self.l3ArchivePath = l3ArchivePath
+        self.writeBehindPendingOps = writeBehindPendingOps
+        self.writeBehindFlushedOps = writeBehindFlushedOps
+        self.distributedCompileJobs = distributedCompileJobs
+    }
+}
+
+public struct FlushWriteBehindResponse: Sendable, Codable, Equatable {
+    public var drainedOperations: Int
+    public var durationMilliseconds: Int
+
+    public init(drainedOperations: Int, durationMilliseconds: Int) {
+        self.drainedOperations = drainedOperations
+        self.durationMilliseconds = durationMilliseconds
     }
 }
 

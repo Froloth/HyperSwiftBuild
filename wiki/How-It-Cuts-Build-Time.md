@@ -209,6 +209,17 @@ Cumulative CPU time reported by `xcodebuild -showBuildTimingSummary` on a 71-sub
 
 ---
 
+## Step 7 (`v0.5.0`). Accelerating Even the Very First 0%-Cache Cold Build
+
+Traditional build caches only help *after* somebody has already built the project once — and can even make the very first build 5–15% slower because the compiler has to pause and write thousands of cache blobs to disk. `HyperSwiftBuild v0.5.0` eliminates that cold-build penalty and accelerates 0%-cache first builds across four layers:
+
+1. **Zero-Tax L0 Write-Behind Store Buffer (`~0.01 ms`)**: Cache-miss puts register in an in-memory RAM ring buffer and return immediately to the compiler, draining NVMe writes, L3 mirrors, and Remote Hub uploads asynchronously in the background.
+2. **DAG Operand Forwarding & Adaptive Long-Pole Core Bursting**: `SWIFT_EAGER_MODULE_EMISSION_IN_WMO=YES` + `EAGER_LINKING=YES` unblock downstream modules before upstream LLVM codegen finishes, while `AdaptiveCoreBalancer` (`--adaptive-threads`) bursts all idle physical cores onto the final straggler modules.
+3. **SDK Pre-Warming (`hyperbuild warmup`), Fast-Cold Profile (`--fast-cold`), & Run-Script Memoizer (`hyperbuild script-cache`)**: Pre-seeds 130+ Apple SDK explicit modules & Clang `.pcm` caches once per Xcode version, skips `dsymutil` (~110s) / `ExtractAppIntentsMetadata` (~45s) / `ld` deduplication during dev/PR verification (`-54.5%` faster first project build), and content-hashes custom `Run Script` phases (`SwiftLint`, `SwiftGen`).
+4. **Multi-Mac Distributed Compilation (`--rbe-worker` + `--distributed-compile`)**: Pools CPU cores across multiple LAN Mac runners (`RemoteCompileWorker`) to compile hermetic Clang and Swift units in parallel across machines even at 0% cache.
+
+---
+
 ## Next Steps
 
 * Ready to set up your laptop or CI fleet? Read **[2. Team Onboarding, CI Operations & FAQ](Team-Onboarding-And-FAQ.md)**.

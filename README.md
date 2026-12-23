@@ -47,9 +47,11 @@ HyperSwiftBuild wraps your existing `xcodebuild` command — **zero `BUILD` file
 | Swift API Signature Early-Cutoff scanner (stops rebuild dominoes) | - | - | - | **✓** (`7 ms` scan) |
 | Multi-slot RAM / CPU / Thermal `-jobs` governor (prevents swap) | - (swaps RAM) | - | Manual flag | **✓** (`4.86x` throughput) |
 | Auto LRU disk cleanup + L3 NAS archive + Read/Write token safety | - | - | External service | **✓** |
+| **0%-Cache Cold-Build Engine** (L0 Write-Behind + Eager WMO + `warmup` + `--fast-cold`) | - | Slower on miss | Manual setup | **✓** (`-17.4%` strict / **`-54.5%`** fast-cold) |
+| **Multi-Mac Distributed Compilation (RBE)** across LAN Mac Runners | - | `distcc` (C only) | Cloud RBE cluster | **✓** (`--rbe-worker` + `--distributed-compile`) |
 | Zero-touch Xcode GUI (`⌘B`) hook (IndexStore & Previews safe) | Built-in | Breaks clean | Breaks Previews | **✓** (`global` / `SWBProxy`) |
 | Native `sourcekit-lsp` BSP server (VS Code, Cursor, Neovim, Zed) | - | - | Custom BSP | **✓** (`hyperbuild bsp`) |
-| AI Agent MCP server + 99% log token compression (`--format agent`) | 50k-line spam | - | - | **✓** (`hyperbuild mcp`) |
+| AI Agent MCP server + 99% log token compression (`--format agent`) | 50k-line spam | - | - | **✓** (`hyperbuild mcp`, 7 tools) |
 
 ---
 
@@ -192,12 +194,15 @@ Full end-to-end `xcodebuild archive` producing a `1.4 GB` `.xcarchive` (main app
 | `SwiftEmitModule` | 70 | 55.03s | **0.81s** | **-98.5% (67.9x)** |
 | `CompileStoryboard` (`ibtool`) | 11 | 24.11s | **3.58s** | **-85.2% (6.7x)** |
 
-### 3. Cross-Project Verification (Different Project Shapes & Checkout Paths)
+### 3. 0%-Cache Cold-Build Acceleration (`v0.5.0`) & Cross-Project Verification
 
-| Workload | Vanilla Clean | HyperSwiftBuild Cold Populate (0% cache) | **HyperSwiftBuild Clean Hit** | Result |
+Even when a project has **never been built before (0% project cache)**, `v0.5.0` accelerates first-time builds via **L0 RAM Write-Behind Store Buffering** (zero disk/network cache-write stall on misses), **Eager WMO Module Forwarding** (`SWIFT_EAGER_MODULE_EMISSION_IN_WMO`), **Adaptive Long-Pole Core Bursting** (`--adaptive-threads`), **Apple SDK Pre-Warming** (`hyperbuild warmup`), **Fast-Cold Verification** (`--fast-cold` / `--profile fast`), **Run-Script Memoization** (`hyperbuild script-cache`), and **Multi-Mac Distributed Compilation** (`--rbe-worker` + `--distributed-compile`):
+
+| Workload | Vanilla 0%-Cache Cold | `v0.5.0` Strict 0%-Cache Cold (`ci`, full dSYM) | `v0.5.0` `warmup` + `--fast-cold` (0% project cache!) | **`v0.5.0` Clean CAS Hit** |
 | --- | --- | --- | --- | --- |
-| **iOS + watchOS Multi-Target `.xcodeproj`** (built across two distinct checkout paths A -> B) | 12.84s | 8.98s (`-30.1%` via Explicit Modules + shared scanner) | **3.48s** | **-72.9% (3.69x faster)**, `310 / 310` (`100.0%`) hit rate across separate directories |
-| **macOS Multi-Package `.xcworkspace`** (4 local SwiftPM packages, 15 schemes, Obj-C bridge) | 14.69s | 17.55s | **7.76s** | **-47.2% (1.89x faster)**, `342 / 342` (`100.0%`) hit rate (remaining time is SwiftPM graph resolution + linking) |
+| **10-Target Layered Framework DAG** (`Release -O` + `dSYM`, 80 Swift files) | `13.92s` | **`11.49s` (`-17.4%`, zero write-behind tax)** | **`6.34s` (`-54.5%`, `2.20x` faster first build)** | **`4.52s` (`-67.5%`, `3.08x`)** |
+| **iOS + watchOS Multi-Target `.xcodeproj`** (checkout path A -> B) | `12.84s` | **`8.98s` (`-30.1%`)** | — | **`3.48s` (`-72.9%`, `3.69x`)** |
+| **macOS Multi-Package `.xcworkspace`** (4 local SwiftPM packages, 15 schemes) | `14.69s` | — | — | **`7.76s` (`-47.2%`, `1.89x`)** |
 
 ---
 
@@ -223,8 +228,8 @@ curl -fsSL https://raw.githubusercontent.com/Froloth/HyperSwiftBuild/main/script
 ```bash
 git clone https://github.com/Froloth/HyperSwiftBuild.git
 cd HyperSwiftBuild
-./scripts/package-release.sh 0.4.0
-sudo tar -xzf dist/hyperbuild-0.4.0-macos-arm64.tar.gz -C /usr/local --strip-components=0
+./scripts/package-release.sh 0.5.0
+sudo tar -xzf dist/hyperbuild-0.5.0-macos-arm64.tar.gz -C /usr/local --strip-components=0
 ```
 
 ---
@@ -296,8 +301,17 @@ hyperbuild test --profile agent --format agent --only MyAppTests/CheckoutTests
 # [5. GUI-Safe Remote Hub Credentials in macOS Keychain]
 hyperbuild auth login --hub cache-hub.example.com:9876 --token "$HYPERBUILD_READ_TOKEN"
 
-# [6. Daily Diagnostics, LRU GC, 7ms Signature Scan & 2.3ms APFS Zero-Copy Clones]
+# [6. 0%-Cache Cold-Build Boost: SDK Warmup, Fast-Cold Verification, Script Memoizer & Multi-Mac RBE]
+hyperbuild warmup --platforms macosx,iphonesimulator
+hyperbuild build --profile fast --fast-cold --adaptive-threads
+hyperbuild script-cache --name SwiftLint --input Sources --input .swiftlint.yml -- swiftlint lint --quiet
+# Multi-Mac Distributed Compilation (pool idle Mac runners on :9877 to compile 0%-cache builds across multiple machines!)
+hyperbuild daemon --rbe-worker 10.0.1.21:9877 --rbe-worker 10.0.1.22:9877
+hyperbuild build --distributed-compile --adaptive-threads
+
+# [7. Daily Diagnostics, L0 Store Buffer Flush, LRU GC, 7ms Signature Scan & 2.3ms APFS Zero-Copy Clones]
 hyperbuild status
+hyperbuild flush
 hyperbuild gc --max-size-gb 40
 hyperbuild signature-hash Sources/MyCoreModule
 hyperbuild clone-workspace /path/to/base-repo /path/to/runner-slot-2
@@ -310,18 +324,18 @@ hyperbuild clone-workspace /path/to/base-repo /path/to/runner-slot-2
 | Module | What It Does |
 | --- | --- |
 | [`Sources/HyperCASProtocol`](Sources/HyperCASProtocol) | Binary Protobuf wire codec for Xcode's `CASDBService` (`Get`, `Put`, `Load`, `Save`) and `KeyValueDB` (`GetValue`, `PutValue`) contracts |
-| [`Sources/HyperStorageEngine`](Sources/HyperStorageEngine) | SHA-256 content-addressable vault, APFS `clonefile(2)` zero-copy staging, automatic LRU disk eviction, L3 NAS read/write-through, and pooled `NIOHTTP2` client |
-| [`Sources/HyperDistributedMesh`](Sources/HyperDistributedMesh) | `swift-distributed-actors` `ActionCoordinator` (Singleflight stampede prevention) and `RemoteCompileWorker` |
-| [`Sources/HyperHostGovernor`](Sources/HyperHostGovernor) | Apple Silicon P/E-core + Mach memory + thermal `-jobs` governor, `APFSWorkspaceCloner`, and 7ms `SignatureCutoffScanner` |
-| [`Sources/HyperCASDaemon`](Sources/HyperCASDaemon) | Dual-transport `NIOHTTP2` gRPC server (local Unix Domain Socket + cross-network TCP with Read/Write Bearer RBAC) |
+| [`Sources/HyperStorageEngine`](Sources/HyperStorageEngine) | L0 RAM Write-Behind Store Buffer (`~0.01ms` miss puts), SHA-256 vault, APFS `clonefile(2)` zero-copy staging, LRU eviction, L3 NAS archive, and pooled `NIOHTTP2` client |
+| [`Sources/HyperDistributedMesh`](Sources/HyperDistributedMesh) | `swift-distributed-actors` `ActionCoordinator` (Singleflight stampede prevention) and real `RemoteCompileWorker` RBE contracts |
+| [`Sources/HyperHostGovernor`](Sources/HyperHostGovernor) | Apple Silicon P/E-core + Mach memory + thermal `-jobs` governor, `AdaptiveCoreBalancer` (Long-Pole WMO thread bursting), `APFSWorkspaceCloner`, and 7ms `SignatureCutoffScanner` |
+| [`Sources/HyperCASDaemon`](Sources/HyperCASDaemon) | Dual-transport `NIOHTTP2` gRPC server, Read/Write Bearer RBAC, `RBEWorkerPool` multi-Mac load balancer, and `SandboxedToolchainCompileExecutor` |
 | [`Sources/HyperActoolShim`](Sources/HyperActoolShim) | `hyperbuild-actool` (`ASSETCATALOG_EXEC`) caching `Assets.car` outputs in CAS with `llbuild` binary `.d` generation |
 | [`Sources/HyperIbtoolShim`](Sources/HyperIbtoolShim) | `hyperbuild-ibtool` (`IBC_EXEC`) caching Storyboard (`.storyboardc`) and XIB (`.nib`) bundles in CAS |
-| [`Sources/HyperProjectConfig`](Sources/HyperProjectConfig) | Context-aware `BuildProfile` (`ci`/`ide`/`agent`/`preview`), `.hyperbuild.toml` parser, macOS Keychain token store, and container discovery |
-| [`Sources/HyperDiagnostics`](Sources/HyperDiagnostics) | Streaming compiler & XCTest/SwiftTesting parser, deduplicator, `HyperBuildOrchestrator`, and `agent`/`json`/`ndjson`/`sarif` renderers |
+| [`Sources/HyperProjectConfig`](Sources/HyperProjectConfig) | Context-aware `BuildProfile` (`ci`/`fast`/`ide`/`agent`/`preview`), `.hyperbuild.toml` (`[cold_build]`) parser, macOS Keychain token store, and container discovery |
+| [`Sources/HyperDiagnostics`](Sources/HyperDiagnostics) | `HyperBuildOrchestrator`, `HyperToolchainWarmup`, `HyperScriptMemoizer`, `DistributedCompileLauncher`, and `agent`/`json`/`ndjson`/`sarif` renderers |
 | [`Sources/HyperBSPServer`](Sources/HyperBSPServer) | Native Build Server Protocol v2.1 server unifying `sourcekit-lsp` indexing with L1 CAS & `SignatureCutoffScanner` early-cutoff |
-| [`Sources/HyperMCPServer`](Sources/HyperMCPServer) | Built-in Model Context Protocol (`stdio`) server exposing 6 agent tools (`build`, `test`, `impact_scan`, `sandbox_clone`, `discover`, `telemetry`) |
+| [`Sources/HyperMCPServer`](Sources/HyperMCPServer) | Built-in Model Context Protocol (`stdio`) server exposing 7 agent tools (`build`, `test`, `warmup`, `impact_scan`, `sandbox_clone`, `discover`, `telemetry`) |
 | [`Sources/HyperSWBProxy`](Sources/HyperSWBProxy) | Zero-touch Xcode `SWBBuildService` transparent proxy bundle coordinating IDE builds with `HostResourceGovernor` |
-| [`Sources/HyperBuildCLI`](Sources/HyperBuildCLI) | Unified `hyperbuild` CLI (`build`, `test`, `init`, `xcode`, `bsp`, `mcp`, `shim`, `agent`, `auth`, `daemon`, `status`, `gc`) |
+| [`Sources/HyperBuildCLI`](Sources/HyperBuildCLI) | Unified `hyperbuild` CLI (`build`, `test`, `warmup`, `script-cache`, `compile-launcher`, `flush`, `init`, `xcode`, `bsp`, `mcp`, `shim`, `agent`, `auth`, `daemon`, `status`, `gc`) |
 
 ---
 

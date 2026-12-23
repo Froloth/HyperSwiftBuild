@@ -4,7 +4,7 @@
   const INSTALL_COMMANDS = {
     brew: "brew tap froloth/tap && brew install froloth/tap/hyperbuild",
     curl: "curl -fsSL https://raw.githubusercontent.com/Froloth/HyperSwiftBuild/main/scripts/install.sh | bash",
-    source: "git clone https://github.com/Froloth/HyperSwiftBuild.git && cd HyperSwiftBuild && ./scripts/package-release.sh 0.4.0"
+    source: "git clone https://github.com/Froloth/HyperSwiftBuild.git && cd HyperSwiftBuild && ./scripts/package-release.sh 0.5.0"
   };
 
   const WORKLOADS = {
@@ -141,16 +141,20 @@ return HyperDiagnosticsRenderer.renderAgentSummary(report: report)`,
   ];
 
   const DEPLOY_SNIPPETS = {
-    quickstart: `# Install hyperbuild, hyperbuild-actool, hyperbuild-ibtool & hyperbuild-swb-service (v0.4.0)
+    quickstart: `# Install hyperbuild, hyperbuild-actool, hyperbuild-ibtool & hyperbuild-swb-service (v0.5.0)
 brew tap froloth/tap
 brew install froloth/tap/hyperbuild
 
-# Drop-in clean build acceleration (zero .xcodeproj, Tuist, or Package.swift changes)
+# Pre-warm Apple SDK Explicit Modules once, then accelerate both 0%-cache first builds & clean rebuilds!
+hyperbuild warmup --platforms macosx,iphonesimulator
 hyperbuild build -- \\
   -workspace MyApp.xcworkspace \\
   -scheme MyApp \\
   -destination "generic/platform=iOS Simulator" \\
-  build`,
+  build
+
+# Fast-Cold first-build mode (-54.5% on brand-new checkouts; skips dsymutil, AppIntents scan & ld dedup)
+hyperbuild build --profile fast --fast-cold --adaptive-threads`,
     hub: `# Dedicated internal Hub with 250 GB L1 NVMe quota, L3 NAS archive, and separated RBAC tokens
 /opt/homebrew/bin/hyperbuild daemon \\
   --storage /var/lib/hyperbuild/l1-nvme \\

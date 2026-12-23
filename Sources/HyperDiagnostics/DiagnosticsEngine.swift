@@ -731,7 +731,7 @@ public enum HyperDiagnosticsRenderer {
                     "driver": [
                         "name": "HyperSwiftBuild",
                         "informationUri": HyperBuildAttribution.projectURL,
-                        "version": "0.4.0"
+                        "version": "0.5.0"
                     ]
                 ],
                 "results": results

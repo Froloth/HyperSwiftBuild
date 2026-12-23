@@ -90,6 +90,8 @@ let package = Package(
             dependencies: [
                 "HyperCASProtocol",
                 "HyperStorageEngine",
+                "HyperDistributedMesh",
+                "HyperHostGovernor",
                 "HyperProjectConfig"
             ]
         ),

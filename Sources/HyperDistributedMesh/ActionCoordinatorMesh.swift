@@ -120,8 +120,12 @@ public struct RemoteCompileSpec: Codable, Sendable, Equatable {
     public var moduleName: String
     public var targetTriple: String
     public var sdkVersion: String
+    public var compilerKind: String
     public var compilerArguments: [String]
     public var inputCASObjects: [String: CASDataID]
+    public var inlineInputBlobs: [String: Data]
+    public var expectedOutputs: [String]
+    public var inlineOutputBlobs: [String: Data]?
     public var apiSignatureHash: String?
 
     public init(
@@ -129,16 +133,24 @@ public struct RemoteCompileSpec: Codable, Sendable, Equatable {
         moduleName: String,
         targetTriple: String,
         sdkVersion: String = "default",
+        compilerKind: String = "clang",
         compilerArguments: [String] = [],
         inputCASObjects: [String: CASDataID] = [:],
+        inlineInputBlobs: [String: Data] = [:],
+        expectedOutputs: [String] = [],
+        inlineOutputBlobs: [String: Data]? = nil,
         apiSignatureHash: String? = nil
     ) {
         self.actionKey = actionKey
         self.moduleName = moduleName
         self.targetTriple = targetTriple
         self.sdkVersion = sdkVersion
+        self.compilerKind = compilerKind
         self.compilerArguments = compilerArguments
         self.inputCASObjects = inputCASObjects
+        self.inlineInputBlobs = inlineInputBlobs
+        self.expectedOutputs = expectedOutputs
+        self.inlineOutputBlobs = inlineOutputBlobs
         self.apiSignatureHash = apiSignatureHash
     }
 }
@@ -147,6 +159,7 @@ public struct RemoteCompileResult: Codable, Sendable, Equatable {
     public var actionKey: Data
     public var exitCode: Int32
     public var outputKV: KVValue?
+    public var inlineOutputs: [String: Data]
     public var diagnosticsText: String
     public var workerNodeID: String
     public var durationMilliseconds: Int
@@ -155,6 +168,7 @@ public struct RemoteCompileResult: Codable, Sendable, Equatable {
         actionKey: Data,
         exitCode: Int32,
         outputKV: KVValue?,
+        inlineOutputs: [String: Data] = [:],
         diagnosticsText: String = "",
         workerNodeID: String,
         durationMilliseconds: Int
@@ -162,6 +176,7 @@ public struct RemoteCompileResult: Codable, Sendable, Equatable {
         self.actionKey = actionKey
         self.exitCode = exitCode
         self.outputKV = outputKV
+        self.inlineOutputs = inlineOutputs
         self.diagnosticsText = diagnosticsText
         self.workerNodeID = workerNodeID
         self.durationMilliseconds = durationMilliseconds

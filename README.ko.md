@@ -47,6 +47,9 @@ HyperSwiftBuild는 **Xcode 프로젝트 설정은 한 줄도 건드리지 않고
 | 함수 안쪽만 고쳤을 때 재빌드 도미노 차단 판별기 | - | - | - | **✓** (`7 ms` 스캔) |
 | Mac 1대 다중 빌드 시 메모리 스왑 방지 (`-jobs` 자동 배분) | - (스왑 폭발) | - | 수동 플래그 | **✓** (`4.86배` 처리량) |
 | SSD 용량 자동 청소(LRU GC) + NAS 영구 보관 + 읽기/쓰기 키 분리 | - | - | 별도 서버 구축 | **✓** |
+| **캐시 0% 최초 빌드 가속 엔진** (L0 Write-Behind + Eager WMO + `warmup` + `--fast-cold`) | - | 첫 빌드 시 더 느려짐 | 수동 구성 | **✓** (엄격 `-17.4%` / 고속 **`-54.5%`**) |
+| **멀티 맥 분산 컴파일 (RBE)** (사내 다중 Mac 코어 실시간 합산) | - | `distcc` (C 전용) | 클라우드 RBE | **✓** (`--rbe-worker` + `--distributed-compile`) |
+| 프로젝트 무수정 Xcode(`⌘B`) · `sourcekit-lsp` BSP · AI 에이전트 MCP | 기본 IDE만 | 색인/프리뷰 충돌 | 별도 BSP/래퍼 | **✓** (`global` / `bsp` / `mcp` 7종 도구) |
 
 ---
 
@@ -190,8 +193,11 @@ HyperSwiftBuild는 빌드 시작 직전에 모든 숨은 심볼릭 링크(`realp
 | `SwiftEmitModule` (모듈 인터페이스) | 70 | 55.03초 | **0.81초** | **-98.5% (67.9배)** |
 | `CompileStoryboard` (`ibtool`) | 11 | 24.11초 | **3.58초** | **-85.2% (6.7배)** |
 
-### 3. 서로 다른 프로젝트 형태 & 폴더 경로 교차 검증
+### 3. 캐시 0% 최초 빌드 가속(`v0.5.0`) 및 서로 다른 프로젝트 형태 교차 검증
 
+프로젝트를 **생전 처음 빌드하는 캐시 0% 상태**에서도 **L0 RAM Write-Behind 스토어 버퍼**(캐시 적재 디스크 대기 `0ms`), **Eager WMO 인터페이스 조기 포워딩**, **Long-Pole 유휴 코어 몰아주기(`--adaptive-threads`)**, **Apple SDK 사전 예열(`hyperbuild warmup`)**, **고속 검증 프로파일(`--fast-cold` / `--profile fast`)**, **Run Script 해시 메모이제이션(`hyperbuild script-cache`)**, 그리고 **멀티 맥 분산 컴파일(`--rbe-worker` + `--distributed-compile`)** 로 최초 빌드 시간 자체를 대폭 단축합니다.
+
+* **10-Target 계층형 프레임워크 DAG (`Release -O` + `dSYM`, 80개 Swift 파일)**: 순정 최초 빌드 `13.92초` → `v0.5.0` 완전 0% 엄격 Cold **`11.49초 (-17.4%, 적재 오버헤드 0ms)`** → `warmup` + `--fast-cold` 신규 프로젝트 첫 빌드(앱 캐시 0%) **`6.34초 (-54.5%, 2.20배 가속)`** → 클린 CAS 히트 **`4.52초 (-67.5%, 3.08배)`**
 * **iOS + watchOS 멀티타겟 `.xcodeproj` (폴더 경로 A에서 굽고 → 전혀 다른 경로 B에서 클린 빌드)**: 순정 `12.84초` → 캐시 없는 첫 빌드 `8.98초 (-30.1%)` → 경로 B 클린 빌드 **`3.48초 (-72.9%, 310/310 = 100.0% 적중)`**, APFS 워크스페이스 복제 **`2.33 ms`**
 * **macOS 멀티패키지 `.xcworkspace` (로컬 SwiftPM 패키지 4개, 스킴 15개, Obj-C 브리지)**: 순정 `14.69초` → 클린 빌드 **`7.76초 (-47.2%, 342/342 = 100.0% 적중)`**
 
@@ -219,8 +225,8 @@ curl -fsSL https://raw.githubusercontent.com/Froloth/HyperSwiftBuild/main/script
 ```bash
 git clone https://github.com/Froloth/HyperSwiftBuild.git
 cd HyperSwiftBuild
-./scripts/package-release.sh 0.4.0
-sudo tar -xzf dist/hyperbuild-0.4.0-macos-arm64.tar.gz -C /usr/local --strip-components=0
+./scripts/package-release.sh 0.5.0
+sudo tar -xzf dist/hyperbuild-0.5.0-macos-arm64.tar.gz -C /usr/local --strip-components=0
 ```
 
 ---
@@ -290,8 +296,17 @@ hyperbuild test --profile agent --format agent --only MyAppTests/CheckoutTests
 # [5. GUI 앱용 원격 Hub 토큰 안전 저장 (macOS Keychain)]
 hyperbuild auth login --hub cache-hub.example.com:9876 --token "$HYPERBUILD_READ_TOKEN"
 
-# [6. 실시간 상태 조회, 용량 정리, 7ms API 시그니처 스캔, 2.3ms 제로카피 복제]
+# [6. 캐시 0% 최초 빌드 극한 가속: SDK 사전 예열, 고속 콜드 빌드, 스크립트 캐시 & 멀티 맥 분산 컴파일(RBE)]
+hyperbuild warmup --platforms macosx,iphonesimulator
+hyperbuild build --profile fast --fast-cold --adaptive-threads
+hyperbuild script-cache --name SwiftLint --input Sources --input .swiftlint.yml -- swiftlint lint --quiet
+# 사내 유휴 Mac 서버(:9877) 여러 대의 코어를 묶어 캐시 0% 최초 빌드를 실시간 분산 컴파일
+hyperbuild daemon --rbe-worker 10.0.1.21:9877 --rbe-worker 10.0.1.22:9877
+hyperbuild build --distributed-compile --adaptive-threads
+
+# [7. 실시간 상태 조회, L0 스토어 버퍼 플러시, 용량 정리, 7ms API 시그니처 스캔, 2.3ms 제로카피 복제]
 hyperbuild status
+hyperbuild flush
 hyperbuild gc --max-size-gb 40
 hyperbuild signature-hash Sources/MyCoreModule
 hyperbuild clone-workspace /path/to/base-repo /path/to/runner-slot-2
@@ -304,18 +319,18 @@ hyperbuild clone-workspace /path/to/base-repo /path/to/runner-slot-2
 | 모듈 경로 | 맡고 있는 역할 |
 | --- | --- |
 | [`Sources/HyperCASProtocol`](Sources/HyperCASProtocol) | Xcode 내장 `CASDBService` 및 `KeyValueDB` 6개 gRPC 바이너리 프로토콜 코덱 |
-| [`Sources/HyperStorageEngine`](Sources/HyperStorageEngine) | SHA-256 금고 엔진, APFS `clonefile(2)` 제로카피 복원, LRU 용량 자동 청소, L3 NAS 연동, HTTP/2 원격 클라이언트 |
-| [`Sources/HyperDistributedMesh`](Sources/HyperDistributedMesh) | `swift-distributed-actors` 기반 Singleflight 중복 컴파일 차단(`ActionCoordinator`) 및 원격 컴파일 워커 |
-| [`Sources/HyperHostGovernor`](Sources/HyperHostGovernor) | P/E 코어·메모리·발열 기반 멀티슬롯 `-jobs` 거버너, 2.3ms APFS 폴더 복제기, 7ms Swift API 시그니처 판별기 |
-| [`Sources/HyperCASDaemon`](Sources/HyperCASDaemon) | 로컬 유닉스 소켓 + 원격 TCP HTTP/2 듀얼 서버 및 Read/Write 토큰 권한 게이트 |
+| [`Sources/HyperStorageEngine`](Sources/HyperStorageEngine) | L0 RAM Write-Behind 스토어 버퍼(`~0.01ms` 즉시 응답), SHA-256 금고, APFS `clonefile(2)` 제로카피 복원, LRU 자동 청소, L3 NAS 연동 |
+| [`Sources/HyperDistributedMesh`](Sources/HyperDistributedMesh) | `swift-distributed-actors` 기반 Singleflight(`ActionCoordinator`) 및 분산 컴파일 워커(`RemoteCompileWorker`) |
+| [`Sources/HyperHostGovernor`](Sources/HyperHostGovernor) | P/E 코어·메모리·발열 기반 멀티슬롯 거버너, `AdaptiveCoreBalancer`(Long-Pole 유휴 코어 부스팅), 2.3ms 폴더 복제기, 7ms 시그니처 판별기 |
+| [`Sources/HyperCASDaemon`](Sources/HyperCASDaemon) | 로컬 소켓 + 원격 TCP HTTP/2 서버, Read/Write 토큰 RBAC, `RBEWorkerPool` 멀티 맥 로드밸런서 및 샌드박스 컴파일 실행기 |
 | [`Sources/HyperActoolShim`](Sources/HyperActoolShim) | `Assets.car` 에셋 카탈로그 컴파일 가로채기 캐시 심 + `llbuild` 의존성(`.d`) 생성 |
 | [`Sources/HyperIbtoolShim`](Sources/HyperIbtoolShim) | `.storyboardc` / `.nib` 스토리보드·XIB 컴파일 캐시 심 |
-| [`Sources/HyperProjectConfig`](Sources/HyperProjectConfig) | 컨텍스트 프로파일(`ci`/`ide`/`agent`/`preview`), `.hyperbuild.toml` 파서, macOS Keychain 인증, 컨테이너 자동 탐색 |
-| [`Sources/HyperDiagnostics`](Sources/HyperDiagnostics) | 컴파일러 및 XCTest/SwiftTesting 실시간 파서, 에러 중복 제거, `HyperBuildOrchestrator`, `agent`/`json`/`ndjson`/`sarif` 포매터 |
+| [`Sources/HyperProjectConfig`](Sources/HyperProjectConfig) | 컨텍스트 프로파일(`ci`/`fast`/`ide`/`agent`/`preview`), `.hyperbuild.toml`(`[cold_build]`) 파서, macOS Keychain 인증, 컨테이너 자동 탐색 |
+| [`Sources/HyperDiagnostics`](Sources/HyperDiagnostics) | `HyperBuildOrchestrator`, `HyperToolchainWarmup`, `HyperScriptMemoizer`, `DistributedCompileLauncher`, `agent`/`json`/`ndjson`/`sarif` 포매터 |
 | [`Sources/HyperBSPServer`](Sources/HyperBSPServer) | `sourcekit-lsp`용 네이티브 Build Server Protocol v2.1 서버 (`SignatureCutoffScanner` 조기 차단 결합) |
-| [`Sources/HyperMCPServer`](Sources/HyperMCPServer) | AI 에이전트용 내장 Model Context Protocol(`stdio`) 서버 (빌드·테스트·임팩트 스캔·제로카피 샌드박스 6대 Tool) |
+| [`Sources/HyperMCPServer`](Sources/HyperMCPServer) | AI 에이전트용 내장 Model Context Protocol(`stdio`) 서버 (`build`, `test`, `warmup` 등 7대 Tool) |
 | [`Sources/HyperSWBProxy`](Sources/HyperSWBProxy) | 프로젝트 무수정 Xcode `SWBBuildService` 프록시 번들 및 거버너 세션 조율기 |
-| [`Sources/HyperBuildCLI`](Sources/HyperBuildCLI) | 통합 `hyperbuild` CLI (`build`, `test`, `init`, `xcode`, `bsp`, `mcp`, `shim`, `agent`, `auth`, `daemon`, `status`, `gc`) |
+| [`Sources/HyperBuildCLI`](Sources/HyperBuildCLI) | 통합 `hyperbuild` CLI (`build`, `test`, `warmup`, `script-cache`, `compile-launcher`, `flush`, `init`, `xcode`, `bsp`, `mcp`, `shim`, `agent`, `auth`, `daemon`, `status`, `gc`) |
 
 ---
 

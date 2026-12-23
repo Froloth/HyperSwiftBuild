@@ -212,6 +212,17 @@ HyperSwiftBuild의 **메모리 신호등(`HostResourceGovernor`)** 은 새 빌�
 
 ---
 
+## 원리 7 (`v0.5.0`). 캐시가 0%인 '생애 최초 빌드(Cold Build)'까지 빠르게 만드는 법
+
+일반적인 빌드 캐시 도구는 누군가 최초 1회 빌드를 끝낸 뒤부터만 빨라지고, 정작 **캐시가 하나도 없는 첫 빌드에서는 산출물을 디스크에 기록하느라 순정보다 5~15% 느려지는('캐시 적재 세금')** 한계가 있었습니다. `HyperSwiftBuild v0.5.0`은 4가지 기술로 최초 빌드 자체를 앞당깁니다.
+
+1. **적재 세금 `0ms` — L0 RAM Write-Behind 스토어 버퍼**: 캐시 미스 시 결과물을 256MB 인메모리 버퍼에 등록하고 `0.01ms` 만에 컴파일러에 즉시 응답한 뒤, SSD 기록·L3 백업·원격 Hub 업로드는 백그라운드 큐에서 비동기로 처리합니다.
+2. **인터페이스 조기 포워딩 & 꼬리 병목(Long-Pole) 코어 몰아주기**: `SWIFT_EAGER_MODULE_EMISSION_IN_WMO=YES`로 상위 모듈 코드생성이 다 끝나기 전에 인터페이스만 하위 모듈로 먼저 넘기고, 빌드 막바지에 거대 모듈 1~2개만 남으면 `AdaptiveCoreBalancer`(`--adaptive-threads`)가 놀고 있는 물리 코어 전체를 해당 모듈에 집중 투입합니다.
+3. **Apple SDK 사전 예열(`hyperbuild warmup`) · 고속 검증(`--fast-cold`) · 스크립트 캐시(`hyperbuild script-cache`)**: 프로젝트를 처음 클론했을 때도 Apple SDK 명시적 모듈 130여 개를 미리 구워두고, 개발/PR 검증에 불필요한 `dsymutil`(~110초)·`AppIntents` 추출(~45초)·링커 중복 제거를 우회해 **신규 프로젝트 첫 빌드를 54.5%(2.20배) 단축**하며, `SwiftLint`/`SwiftGen` 같은 Run Script 단계까지 입력 해시로 캐싱합니다.
+4. **멀티 맥 분산 컴파일 (`--rbe-worker` + `--distributed-compile`)**: 사내 유휴 Mac 서버 여러 대의 CPU 코어를 실시간으로 묶어(`RemoteCompileWorker`), 캐시가 0%인 최초 빌드도 물리 코어 수에 비례해 분산 컴파일합니다.
+
+---
+
 ## 다음 읽을거리
 
 * 내 맥북과 우리 팀 CI 서버에 바로 붙여보고 싶다면 👉 **[2. 팀 온보딩 & 사내 CI 운영 가이드 (FAQ)](Team-Onboarding-And-FAQ.ko.md)**

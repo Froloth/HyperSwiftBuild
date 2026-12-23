@@ -323,6 +323,12 @@ public final class TieredCASStore: @unchecked Sendable {
         var nextAccessSeq: UInt64
         var nextStageSeq: UInt64
 
+        // L0 In-Memory Write-Behind Store Buffer (eliminates synchronous NVMe/L3/WAN write stalls on 0%-cache cold builds)
+        var hotPendingBlobs: [String: Data] = [:]
+        var hotPendingBytes: Int = 0
+        var writeBehindPendingOps: Int = 0
+        var writeBehindFlushedOps: Int = 0
+
         // Live telemetry
         var kvHits: Int = 0
         var kvMisses: Int = 0
@@ -340,7 +346,79 @@ public final class TieredCASStore: @unchecked Sendable {
         var evictedBytesTotal: Int64 = 0
     }
 
+    private actor AsyncWriteBehindQueue {
+        private var pendingDiskTasks: [UInt64: Task<Void, Never>] = [:]
+        private var pendingRemoteBlobTasks: [UInt64: Task<Void, Never>] = [:]
+        private var pendingRemoteKVTasks: [UInt64: Task<Void, Never>] = [:]
+        private var nextSeq: UInt64 = 1
+
+        func enqueueDisk(_ work: @escaping @Sendable () -> Void) {
+            let id = nextSeq
+            nextSeq &+= 1
+            let t = Task.detached(priority: .utility) { [weak self] in
+                work()
+                await self?.completeDisk(id: id)
+            }
+            pendingDiskTasks[id] = t
+        }
+
+        func enqueueRemoteBlob(_ work: @escaping @Sendable () async -> Void) {
+            let id = nextSeq
+            nextSeq &+= 1
+            let t = Task.detached(priority: .utility) { [weak self] in
+                await work()
+                await self?.completeRemoteBlob(id: id)
+            }
+            pendingRemoteBlobTasks[id] = t
+        }
+
+        func enqueueRemoteKV(_ work: @escaping @Sendable () async -> Void) {
+            let id = nextSeq
+            nextSeq &+= 1
+            let t = Task.detached(priority: .utility) { [weak self] in
+                await work()
+                await self?.completeRemoteKV(id: id)
+            }
+            pendingRemoteKVTasks[id] = t
+        }
+
+        /// Release-Consistency Fence (`SFENCE`): ensures preceding remote blob uploads finish before a dependent remote KV commit becomes visible.
+        func awaitRemoteBlobs() async {
+            let snapshot = Array(pendingRemoteBlobTasks.values)
+            for t in snapshot {
+                await t.value
+            }
+        }
+
+        func drainAll() async -> Int {
+            var drained = 0
+            while !pendingDiskTasks.isEmpty || !pendingRemoteBlobTasks.isEmpty || !pendingRemoteKVTasks.isEmpty {
+                let dTasks = Array(pendingDiskTasks.values)
+                let rbTasks = Array(pendingRemoteBlobTasks.values)
+                let rkvTasks = Array(pendingRemoteKVTasks.values)
+                drained += dTasks.count + rbTasks.count + rkvTasks.count
+                for t in dTasks { await t.value }
+                for t in rbTasks { await t.value }
+                for t in rkvTasks { await t.value }
+            }
+            return drained
+        }
+
+        private func completeDisk(id: UInt64) {
+            pendingDiskTasks.removeValue(forKey: id)
+        }
+
+        private func completeRemoteBlob(id: UInt64) {
+            pendingRemoteBlobTasks.removeValue(forKey: id)
+        }
+
+        private func completeRemoteKV(id: UInt64) {
+            pendingRemoteKVTasks.removeValue(forKey: id)
+        }
+    }
+
     private static let stagingShardCount = 64
+    private static let maxHotStoreBufferBytes = 256 * 1024 * 1024
 
     public let rootDirectory: URL
     private let blobsDir: URL
@@ -353,16 +431,21 @@ public final class TieredCASStore: @unchecked Sendable {
     private let remoteClient: HyperGRPCClient?
     public let maxStorageBytes: Int64?
     public let l3ArchiveDirectory: URL?
+    public let writeBehindEnabled: Bool
+    public let asyncRemoteKVCommit: Bool
 
     private let state: NIOLockedValueBox<StoreState>
     private let gcLock = NIOLock()
+    private let writeBehindQueue = AsyncWriteBehindQueue()
 
     public init(
         rootDirectory: URL,
         cacheMode: CacheSyncMode = .localOnly,
         remoteClient: HyperGRPCClient? = nil,
         maxStorageBytes: Int64? = nil,
-        l3ArchiveDirectory: URL? = nil
+        l3ArchiveDirectory: URL? = nil,
+        writeBehindEnabled: Bool = true,
+        asyncRemoteKVCommit: Bool = false
     ) throws {
         self.rootDirectory = rootDirectory
         self.blobsDir = rootDirectory.appendingPathComponent("blobs", isDirectory: true)
@@ -373,6 +456,8 @@ public final class TieredCASStore: @unchecked Sendable {
         self.remoteClient = remoteClient
         self.maxStorageBytes = maxStorageBytes
         self.l3ArchiveDirectory = l3ArchiveDirectory
+        self.writeBehindEnabled = writeBehindEnabled
+        self.asyncRemoteKVCommit = asyncRemoteKVCommit
 
         let fm = FileManager.default
         // Clean ephemeral staging files from previous daemon sessions and pre-create 64 shard directories
@@ -542,13 +627,49 @@ public final class TieredCASStore: @unchecked Sendable {
     }
 
     public func putValue(key: Data, value: KVValue) async -> KVPutValueResponse {
-        persistKVLocally(key: key, keyHex: key.hexEncoded, value: value, mirrorToL3: true)
-        state.withLockedValue { $0.kvPuts += 1 }
+        let keyHex = key.hexEncoded
+        if writeBehindEnabled {
+            state.withLockedValue { s in
+                s.kvIndex[key] = value
+                s.kvPuts += 1
+                s.writeBehindPendingOps += 1
+            }
+            let encoded = value.encodeProto()
+            let kvURL = shardedURL(base: kvDir, hex: keyHex, ext: "kv")
+            let l3Dir = self.l3ArchiveDirectory
+            await writeBehindQueue.enqueueDisk { [weak self] in
+                try? encoded.write(to: kvURL, options: .atomic)
+                if let l3 = l3Dir, let self {
+                    let l3URL = self.shardedURL(base: l3.appendingPathComponent("kv", isDirectory: true), hex: keyHex, ext: "kv")
+                    try? FileManager.default.createDirectory(at: l3URL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try? encoded.write(to: l3URL, options: .atomic)
+                }
+                self?.recordWriteBehindFlushed()
+            }
+        } else {
+            persistKVLocally(key: key, keyHex: keyHex, value: value, mirrorToL3: true)
+            state.withLockedValue { $0.kvPuts += 1 }
+        }
 
         if cacheMode == .readWrite, let remoteClient {
             let req = KVPutValueRequest(key: key, value: value).encodeProto()
-            if (try? await remoteClient.unaryCall(path: HyperGRPCPath.kvPutValue, requestProtobuf: req)) != nil {
-                state.withLockedValue { $0.remotePuts += 1 }
+            if writeBehindEnabled && asyncRemoteKVCommit {
+                state.withLockedValue { $0.writeBehindPendingOps += 1 }
+                await writeBehindQueue.enqueueRemoteKV { [weak self] in
+                    await self?.writeBehindQueue.awaitRemoteBlobs()
+                    if (try? await remoteClient.unaryCall(path: HyperGRPCPath.kvPutValue, requestProtobuf: req)) != nil {
+                        self?.state.withLockedValue { $0.remotePuts += 1 }
+                    }
+                    self?.recordWriteBehindFlushed()
+                }
+            } else {
+                // Release-Consistency Store Fence: drain pipelined remote blob uploads before committing Action KV
+                if writeBehindEnabled {
+                    await writeBehindQueue.awaitRemoteBlobs()
+                }
+                if (try? await remoteClient.unaryCall(path: HyperGRPCPath.kvPutValue, requestProtobuf: req)) != nil {
+                    state.withLockedValue { $0.remotePuts += 1 }
+                }
             }
         }
         return KVPutValueResponse(error: nil)
@@ -567,13 +688,35 @@ public final class TieredCASStore: @unchecked Sendable {
         }
     }
 
+    private func recordWriteBehindFlushed(releasingHotBlobHex: String? = nil) {
+        state.withLockedValue { s in
+            if let hex = releasingHotBlobHex, let removed = s.hotPendingBlobs.removeValue(forKey: hex) {
+                s.hotPendingBytes = max(0, s.hotPendingBytes - removed.count)
+            }
+            s.writeBehindPendingOps = max(0, s.writeBehindPendingOps - 1)
+            s.writeBehindFlushedOps += 1
+        }
+    }
+
+    /// Explicitly drains all queued L0 Store Buffer disk writes, L3 mirrors, and pipelined Remote Hub uploads (`SFENCE`).
+    @discardableResult
+    public func flushPendingWrites() async -> FlushWriteBehindResponse {
+        let start = ContinuousClock.now
+        let drained = await writeBehindQueue.drainAll()
+        evictIfOverCapacity()
+        let elapsed = ContinuousClock.now - start
+        let ms = Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
+        return FlushWriteBehindResponse(drainedOperations: drained, durationMilliseconds: max(0, ms))
+    }
+
     // MARK: - CASDBService Operations (Put / Get / Save / Load)
 
     public func putObject(_ object: CASObject) async -> CASPutResponse {
         do {
-            let (blobHex, blobSize, inlineDataForRemote) = try ingestBlobBytes(
+            let wantRemote = (cacheMode == .readWrite && remoteClient != nil)
+            let (blobHex, blobSize, inlineDataForRemote) = try await ingestBlobBytesAsync(
                 object.blob,
-                needRemotePayload: cacheMode == .readWrite && remoteClient != nil
+                needRemotePayload: wantRemote
             )
 
             var hasher = SHA256()
@@ -587,35 +730,55 @@ public final class TieredCASStore: @unchecked Sendable {
             let casIDData = Data(hasher.finalize())
             let casID = CASDataID(id: casIDData)
 
+            let meta = ObjectMeta(
+                blobSHA256Hex: blobHex,
+                blobSize: blobSize,
+                references: object.references.map(\.id)
+            )
+
             let shouldPersistMeta = state.withLockedValue { s -> Bool in
                 s.casPuts += 1
                 if s.objectIndex[casIDData] != nil {
                     return false
                 }
-                s.objectIndex[casIDData] = ObjectMeta(
-                    blobSHA256Hex: blobHex,
-                    blobSize: blobSize,
-                    references: object.references.map(\.id)
-                )
+                s.objectIndex[casIDData] = meta
+                if writeBehindEnabled {
+                    s.writeBehindPendingOps += 1
+                }
                 return true
             }
 
             if shouldPersistMeta {
-                let meta = ObjectMeta(
-                    blobSHA256Hex: blobHex,
-                    blobSize: blobSize,
-                    references: object.references.map(\.id)
-                )
-                writeObjectMetaToDisk(casID: casID, meta: meta, mirrorToL3: true)
+                if writeBehindEnabled {
+                    await writeBehindQueue.enqueueDisk { [weak self] in
+                        self?.writeObjectMetaToDisk(casID: casID, meta: meta, mirrorToL3: true)
+                        self?.evictIfOverCapacity()
+                        self?.recordWriteBehindFlushed()
+                    }
+                } else {
+                    writeObjectMetaToDisk(casID: casID, meta: meta, mirrorToL3: true)
+                    evictIfOverCapacity()
+                }
             }
 
-            evictIfOverCapacity()
-
             if cacheMode == .readWrite, let remoteClient, let payload = inlineDataForRemote {
-                let remoteObj = CASObject(blob: CASBytes(contents: .data(payload)), references: object.references)
-                let req = CASPutRequest(data: remoteObj).encodeProto()
-                if (try? await remoteClient.unaryCall(path: HyperGRPCPath.casPut, requestProtobuf: req)) != nil {
-                    state.withLockedValue { $0.remotePuts += 1 }
+                let refs = object.references
+                if writeBehindEnabled {
+                    state.withLockedValue { $0.writeBehindPendingOps += 1 }
+                    await writeBehindQueue.enqueueRemoteBlob { [weak self] in
+                        let remoteObj = CASObject(blob: CASBytes(contents: .data(payload)), references: refs)
+                        let req = CASPutRequest(data: remoteObj).encodeProto()
+                        if (try? await remoteClient.unaryCall(path: HyperGRPCPath.casPut, requestProtobuf: req)) != nil {
+                            self?.state.withLockedValue { $0.remotePuts += 1 }
+                        }
+                        self?.recordWriteBehindFlushed()
+                    }
+                } else {
+                    let remoteObj = CASObject(blob: CASBytes(contents: .data(payload)), references: refs)
+                    let req = CASPutRequest(data: remoteObj).encodeProto()
+                    if (try? await remoteClient.unaryCall(path: HyperGRPCPath.casPut, requestProtobuf: req)) != nil {
+                        state.withLockedValue { $0.remotePuts += 1 }
+                    }
                 }
             }
 
@@ -638,8 +801,9 @@ public final class TieredCASStore: @unchecked Sendable {
                 return false
             }
 
-            // Perform disk mmap / zero-copy clonefile completely OUTSIDE the index lock!
+            // Perform L0 Store Buffer lookup or disk mmap / zero-copy clonefile completely OUTSIDE the index lock!
             if knownInL1, let (bytesMsg, didClone) = try? materializeBlobResponse(
+                blobHex: meta.blobSHA256Hex,
                 blobURL: blobURL,
                 size: meta.blobSize,
                 writeToDisk: writeToDisk && allowZeroCopyFilePath
@@ -663,6 +827,7 @@ public final class TieredCASStore: @unchecked Sendable {
             if FileManager.default.fileExists(atPath: blobURL.path) {
                 do {
                     let (bytesMsg, didClone) = try materializeBlobResponse(
+                        blobHex: meta.blobSHA256Hex,
                         blobURL: blobURL,
                         size: meta.blobSize,
                         writeToDisk: writeToDisk && allowZeroCopyFilePath
@@ -703,6 +868,7 @@ public final class TieredCASStore: @unchecked Sendable {
                 writeObjectMetaToDisk(casID: casID, meta: meta, mirrorToL3: true)
                 let blobURL = shardedURL(base: blobsDir, hex: blobHex, ext: "blob")
                 if let (localBytes, didClone) = try? materializeBlobResponse(
+                    blobHex: blobHex,
                     blobURL: blobURL,
                     size: blobSize,
                     writeToDisk: writeToDisk && allowZeroCopyFilePath
@@ -728,22 +894,37 @@ public final class TieredCASStore: @unchecked Sendable {
 
     public func saveBlob(_ blob: CASBlob) async -> CASSaveResponse {
         do {
-            let (blobHex, _, inlineDataForRemote) = try ingestBlobBytes(
+            let wantRemote = (cacheMode == .readWrite && remoteClient != nil)
+            let (blobHex, _, inlineDataForRemote) = try await ingestBlobBytesAsync(
                 blob.blob,
-                needRemotePayload: cacheMode == .readWrite && remoteClient != nil
+                needRemotePayload: wantRemote
             )
             guard let idBytes = Data(hexString: blobHex) else {
                 return CASSaveResponse(contents: .error(CASResponseError("Invalid digest hex")))
             }
             let casID = CASDataID(id: idBytes)
             state.withLockedValue { $0.casPuts += 1 }
-            evictIfOverCapacity()
+            if !writeBehindEnabled {
+                evictIfOverCapacity()
+            }
 
             if cacheMode == .readWrite, let remoteClient, let payload = inlineDataForRemote {
-                let remoteBlob = CASBlob(blob: CASBytes(contents: .data(payload)))
-                let req = CASSaveRequest(data: remoteBlob).encodeProto()
-                if (try? await remoteClient.unaryCall(path: HyperGRPCPath.casSave, requestProtobuf: req)) != nil {
-                    state.withLockedValue { $0.remotePuts += 1 }
+                if writeBehindEnabled {
+                    state.withLockedValue { $0.writeBehindPendingOps += 1 }
+                    await writeBehindQueue.enqueueRemoteBlob { [weak self] in
+                        let remoteBlob = CASBlob(blob: CASBytes(contents: .data(payload)))
+                        let req = CASSaveRequest(data: remoteBlob).encodeProto()
+                        if (try? await remoteClient.unaryCall(path: HyperGRPCPath.casSave, requestProtobuf: req)) != nil {
+                            self?.state.withLockedValue { $0.remotePuts += 1 }
+                        }
+                        self?.recordWriteBehindFlushed()
+                    }
+                } else {
+                    let remoteBlob = CASBlob(blob: CASBytes(contents: .data(payload)))
+                    let req = CASSaveRequest(data: remoteBlob).encodeProto()
+                    if (try? await remoteClient.unaryCall(path: HyperGRPCPath.casSave, requestProtobuf: req)) != nil {
+                        state.withLockedValue { $0.remotePuts += 1 }
+                    }
                 }
             }
 
@@ -769,6 +950,7 @@ public final class TieredCASStore: @unchecked Sendable {
 
         if let size = knownSize,
            let (bytesMsg, didClone) = try? materializeBlobResponse(
+               blobHex: blobHex,
                blobURL: blobURL,
                size: size,
                writeToDisk: writeToDisk && allowZeroCopyFilePath
@@ -788,6 +970,7 @@ public final class TieredCASStore: @unchecked Sendable {
             do {
                 let size = (try? FileManager.default.attributesOfItem(atPath: blobURL.path)[.size] as? Int) ?? 0
                 let (bytesMsg, didClone) = try materializeBlobResponse(
+                    blobHex: blobHex,
                     blobURL: blobURL,
                     size: size,
                     writeToDisk: writeToDisk && allowZeroCopyFilePath
@@ -816,6 +999,7 @@ public final class TieredCASStore: @unchecked Sendable {
                let (ingestedHex, size, _) = try? ingestBlobBytes(remoteBlob.blob, needRemotePayload: false) {
                 let localURL = shardedURL(base: blobsDir, hex: ingestedHex, ext: "blob")
                 if let (localBytes, didClone) = try? materializeBlobResponse(
+                    blobHex: ingestedHex,
                     blobURL: localURL,
                     size: size,
                     writeToDisk: writeToDisk && allowZeroCopyFilePath
@@ -836,7 +1020,129 @@ public final class TieredCASStore: @unchecked Sendable {
         return CASLoadResponse(outcome: .objectNotFound, contents: nil)
     }
 
-    // MARK: - Lock-Free APFS Zero-Copy & Content-Addressed Ingestion Helpers
+    // MARK: - Lock-Free L0 Store Buffer + APFS Zero-Copy & Content-Addressed Ingestion Helpers
+
+    private func ingestBlobBytesAsync(_ casBytes: CASBytes, needRemotePayload: Bool) async throws -> (hex: String, size: Int, payload: Data?) {
+        guard writeBehindEnabled else {
+            return try ingestBlobBytes(casBytes, needRemotePayload: needRemotePayload)
+        }
+
+        switch casBytes.contents {
+        case .data(let raw):
+            let digest = SHA256.hash(data: raw)
+            let hex = digest.map { String(format: "%02x", $0) }.joined()
+            let dstURL = shardedURL(base: blobsDir, hex: hex, ext: "blob")
+
+            enum WriteAction {
+                case deduplicated
+                case enqueueBackgroundFlush
+                case backpressureSyncDiskWrite
+            }
+
+            let action = state.withLockedValue { s -> WriteAction in
+                let seq = s.nextAccessSeq
+                s.nextAccessSeq &+= 1
+                s.blobAccessSeq[hex] = seq
+                if s.knownBlobSizes[hex] != nil {
+                    s.bytesDeduplicatedSaved += Int64(raw.count)
+                    return .deduplicated
+                }
+                s.knownBlobSizes[hex] = raw.count
+                s.bytesStoredUnique += Int64(raw.count)
+                if s.hotPendingBytes + raw.count <= Self.maxHotStoreBufferBytes {
+                    s.hotPendingBlobs[hex] = raw
+                    s.hotPendingBytes += raw.count
+                    s.writeBehindPendingOps += 1
+                    return .enqueueBackgroundFlush
+                } else {
+                    s.writeBehindPendingOps += 1
+                    return .backpressureSyncDiskWrite
+                }
+            }
+
+            switch action {
+            case .deduplicated:
+                break
+            case .enqueueBackgroundFlush:
+                await writeBehindQueue.enqueueDisk { [weak self] in
+                    if !FileManager.default.fileExists(atPath: dstURL.path) {
+                        try? raw.write(to: dstURL, options: .atomic)
+                    }
+                    self?.mirrorBlobToL3IfNeeded(blobHex: hex, l1BlobURL: dstURL)
+                    self?.recordWriteBehindFlushed(releasingHotBlobHex: hex)
+                }
+            case .backpressureSyncDiskWrite:
+                if !FileManager.default.fileExists(atPath: dstURL.path) {
+                    try raw.write(to: dstURL, options: .atomic)
+                }
+                await writeBehindQueue.enqueueDisk { [weak self] in
+                    self?.mirrorBlobToL3IfNeeded(blobHex: hex, l1BlobURL: dstURL)
+                    self?.recordWriteBehindFlushed()
+                }
+            }
+            return (hex, raw.count, needRemotePayload ? raw : nil)
+
+        case .filePath(let srcPath):
+            let srcURL = URL(fileURLWithPath: srcPath)
+            let mapped = try Data(contentsOf: srcURL, options: .mappedIfSafe)
+            let digest = SHA256.hash(data: mapped)
+            let hex = digest.map { String(format: "%02x", $0) }.joined()
+            let dstURL = shardedURL(base: blobsDir, hex: hex, ext: "blob")
+            let count = mapped.count
+            let remoteCopy: Data? = needRemotePayload ? Data(mapped) : nil
+
+            let alreadyKnown = state.withLockedValue { s -> Bool in
+                let seq = s.nextAccessSeq
+                s.nextAccessSeq &+= 1
+                s.blobAccessSeq[hex] = seq
+                if s.knownBlobSizes[hex] != nil {
+                    s.bytesDeduplicatedSaved += Int64(count)
+                    return true
+                }
+                return false
+            }
+
+            if !alreadyKnown {
+                // Anchor file immediately via ~15µs zero-copy APFS clonefile before caller unlinks temporary output!
+                var didClone = false
+                var bufferedFallback: Data?
+                if !FileManager.default.fileExists(atPath: dstURL.path) {
+                    if Darwin.clonefile(srcPath, dstURL.path, 0) == 0 {
+                        didClone = true
+                    } else {
+                        let copied = Data(mapped)
+                        bufferedFallback = copied
+                    }
+                }
+                let bufferedToFlush = bufferedFallback
+                state.withLockedValue { s in
+                    if didClone { s.zeroCopyCloneHits += 1 }
+                    if s.knownBlobSizes[hex] == nil {
+                        s.knownBlobSizes[hex] = count
+                        s.bytesStoredUnique += Int64(count)
+                    } else {
+                        s.bytesDeduplicatedSaved += Int64(count)
+                    }
+                    if let buf = bufferedToFlush {
+                        s.hotPendingBlobs[hex] = buf
+                        s.hotPendingBytes += buf.count
+                    }
+                    s.writeBehindPendingOps += 1
+                }
+                await writeBehindQueue.enqueueDisk { [weak self] in
+                    if let buf = bufferedToFlush, !FileManager.default.fileExists(atPath: dstURL.path) {
+                        try? buf.write(to: dstURL, options: .atomic)
+                    }
+                    self?.mirrorBlobToL3IfNeeded(blobHex: hex, l1BlobURL: dstURL)
+                    self?.recordWriteBehindFlushed(releasingHotBlobHex: bufferedToFlush != nil ? hex : nil)
+                }
+            }
+            return (hex, count, remoteCopy)
+
+        case .none:
+            return try ingestBlobBytes(casBytes, needRemotePayload: needRemotePayload)
+        }
+    }
 
     private func ingestBlobBytes(_ casBytes: CASBytes, needRemotePayload: Bool) throws -> (hex: String, size: Int, payload: Data?) {
         switch casBytes.contents {
@@ -931,7 +1237,19 @@ public final class TieredCASStore: @unchecked Sendable {
         }
     }
 
-    private func materializeBlobResponse(blobURL: URL, size: Int, writeToDisk: Bool) throws -> (CASBytes, Bool) {
+    private func materializeBlobResponse(blobHex: String, blobURL: URL, size: Int, writeToDisk: Bool) throws -> (CASBytes, Bool) {
+        let hotData = state.withLockedValue { $0.hotPendingBlobs[blobHex] }
+
+        // Serve directly from L0 Store Buffer RAM when disk file path materialization is not required!
+        if let hotData, !(writeToDisk && size >= 32_768) {
+            return (CASBytes(contents: .data(hotData)), false)
+        }
+
+        // If caller requests zero-copy file path for >=32KB blob still sitting in L0 Store Buffer, materialize once to L1 blobURL
+        if let hotData, !FileManager.default.fileExists(atPath: blobURL.path) {
+            try? hotData.write(to: blobURL, options: .atomic)
+        }
+
         // For local Unix socket callers requesting disk materialization of large artifacts (>= 32 KB),
         // create an APFS zero-copy clone inside one of 64 pre-created staging shard directories.
         if writeToDisk && size >= 32_768 {
@@ -945,6 +1263,9 @@ public final class TieredCASStore: @unchecked Sendable {
             if Darwin.clonefile(blobURL.path, stagedURL.path, 0) == 0 {
                 return (CASBytes(contents: .filePath(stagedURL.path)), true)
             }
+        }
+        if let hotData {
+            return (CASBytes(contents: .data(hotData)), false)
         }
         let data = try Data(contentsOf: blobURL, options: .mappedIfSafe)
         return (CASBytes(contents: .data(data)), false)
@@ -1037,7 +1358,8 @@ public final class TieredCASStore: @unchecked Sendable {
 
     @discardableResult
     public func runGarbageCollection(targetMaxBytes: Int64) async -> GCResponse {
-        runGarbageCollectionSync(targetMaxBytes: targetMaxBytes)
+        _ = await writeBehindQueue.drainAll()
+        return runGarbageCollectionSync(targetMaxBytes: targetMaxBytes)
     }
 
     private func runGarbageCollectionSync(targetMaxBytes: Int64) -> GCResponse {
@@ -1045,8 +1367,10 @@ public final class TieredCASStore: @unchecked Sendable {
             let clampedTarget = max(0, targetMaxBytes)
             let snapshot = state.withLockedValue { s -> (Int64, [(String, Int, UInt64)])? in
                 guard s.bytesStoredUnique > clampedTarget else { return nil }
-                let list = s.knownBlobSizes.map { (hex, sz) in
-                    (hex, sz, s.blobAccessSeq[hex] ?? 0)
+                // Never evict blobs still pinned in the L0 write-behind buffer before disk flush finishes
+                let list = s.knownBlobSizes.compactMap { (hex, sz) -> (String, Int, UInt64)? in
+                    guard s.hotPendingBlobs[hex] == nil else { return nil }
+                    return (hex, sz, s.blobAccessSeq[hex] ?? 0)
                 }
                 return (s.bytesStoredUnique, list)
             }
@@ -1119,7 +1443,8 @@ public final class TieredCASStore: @unchecked Sendable {
         availableMemoryMB: Int,
         thermalState: String,
         clusterMemberCount: Int,
-        authEnabled: Bool = false
+        authEnabled: Bool = false,
+        distributedCompileJobs: Int = 0
     ) async -> DaemonTelemetrySnapshot {
         state.withLockedValue { s in
             DaemonTelemetrySnapshot(
@@ -1147,7 +1472,10 @@ public final class TieredCASStore: @unchecked Sendable {
                 evictedBlobsTotal: s.evictedBlobsTotal,
                 evictedBytesTotal: s.evictedBytesTotal,
                 authEnabled: authEnabled,
-                l3ArchivePath: l3ArchiveDirectory?.path
+                l3ArchivePath: l3ArchiveDirectory?.path,
+                writeBehindPendingOps: s.writeBehindPendingOps,
+                writeBehindFlushedOps: s.writeBehindFlushedOps,
+                distributedCompileJobs: distributedCompileJobs
             )
         }
     }

@@ -205,6 +205,10 @@ public struct HyperResolvedConfig: Sendable, Equatable {
     public var preserveDebugIncremental: Bool
     public var ideIndexStore: Bool
     public var agentKeepIndexStore: Bool
+    public var fastColdVerification: Bool
+    public var adaptiveWMOThreads: Bool
+    public var distributedCompile: Bool
+    public var rbeWorkers: [String]
     public var bearerToken: String?
 
     public init(
@@ -224,6 +228,10 @@ public struct HyperResolvedConfig: Sendable, Equatable {
         preserveDebugIncremental: Bool = true,
         ideIndexStore: Bool = true,
         agentKeepIndexStore: Bool = false,
+        fastColdVerification: Bool = false,
+        adaptiveWMOThreads: Bool = false,
+        distributedCompile: Bool = false,
+        rbeWorkers: [String] = [],
         bearerToken: String? = nil
     ) {
         self.projectConfigPath = projectConfigPath
@@ -242,6 +250,10 @@ public struct HyperResolvedConfig: Sendable, Equatable {
         self.preserveDebugIncremental = preserveDebugIncremental
         self.ideIndexStore = ideIndexStore
         self.agentKeepIndexStore = agentKeepIndexStore
+        self.fastColdVerification = fastColdVerification
+        self.adaptiveWMOThreads = adaptiveWMOThreads
+        self.distributedCompile = distributedCompile
+        self.rbeWorkers = rbeWorkers
         self.bearerToken = bearerToken
     }
 
@@ -338,6 +350,13 @@ public struct HyperResolvedConfig: Sendable, Equatable {
         if let inc = toml["ide", "preserve_debug_incremental"]?.boolValue { cfg.preserveDebugIncremental = inc }
         if let idx = toml["ide", "index_store"]?.boolValue { cfg.ideIndexStore = idx }
         if let aIdx = toml["agent", "keep_index_store"]?.boolValue { cfg.agentKeepIndexStore = aIdx }
+
+        if let fc = toml["cold_build", "fast_verification"]?.boolValue { cfg.fastColdVerification = fc }
+        if let aw = toml["cold_build", "adaptive_wmo_threads"]?.boolValue { cfg.adaptiveWMOThreads = aw }
+        if let dc = toml["cold_build", "distributed_compile"]?.boolValue { cfg.distributedCompile = dc }
+        if let workers = toml["cold_build", "rbe_workers"]?.stringArrayValue {
+            cfg.rbeWorkers = workers.filter { !$0.isEmpty }
+        }
     }
 }
 
@@ -377,6 +396,10 @@ public enum HyperPaths {
 
     public static var swbProxyBundleURL: URL {
         pluginsDirectory.appendingPathComponent("HyperSWBBuildService.bundle", isDirectory: true)
+    }
+
+    public static var adaptiveCoresSlotURL: URL {
+        homeDirectory.appendingPathComponent("adaptive-cores.slot")
     }
 }
 

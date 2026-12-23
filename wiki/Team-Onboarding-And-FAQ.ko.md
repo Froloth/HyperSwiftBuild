@@ -196,7 +196,10 @@ hyperbuild gc --max-size-gb 30
 네! 컴파일이 필요 없는 단순 조회·내보내기 명령어가 감지되면 데몬이나 슬롯 대여 과정을 거치지 않고 0초 만에 순정 `xcodebuild`로 바로 통과시킵니다. 기존 CI 스크립트의 `xcodebuild` 자리에 일괄 적용해도 안전합니다.
 
 ### Q6. Xcode `⌘B`나 VS Code에서 캐시를 켜면 자동완성(`⌘+클릭` 점프), LLDB 변수 디버깅, SwiftUI Previews가 깨지지 않나요?
-**깨지지 않습니다.** `v0.4.0`부터 호출 주체를 자동 감지하는 **프로파일(`ci` / `ide` / `preview` / `agent`)** 이 적용되어 있습니다. 헤드리스 CI 빌드(`ci`)에서만 색인(`Index Store`)을 끄고 전체 모듈(`wholemodule`)을 강제하며, Xcode나 VS Code·Neovim에서 빌드할 때(`ide` / `preview`)는 코드 점프 색인과 단일 파일 증분 디버깅·SwiftUI Previews를 그대로 살려둔 채 외부 금고 캐시만 받아옵니다.
+**깨지지 않습니다.** 호출 주체를 자동 감지하는 **프로파일(`ci` / `fast` / `ide` / `preview` / `agent`)** 이 적용되어 있습니다. 헤드리스 CI 빌드(`ci`/`fast`)에서만 색인(`Index Store`)을 끄고 전체 모듈(`wholemodule`)을 강제하며, Xcode나 VS Code·Neovim에서 빌드할 때(`ide` / `preview`)는 코드 점프 색인과 단일 파일 증분 디버깅·SwiftUI Previews를 그대로 살려둔 채 외부 금고 캐시만 받아옵니다.
 
 ### Q7. Claude Code나 Cursor, Antigravity 같은 AI 코딩 에이전트가 빌드할 때도 효과가 있나요?
-오히려 **AI 에이전트 환경에서 체감 효과가 가장 큽니다.** `hyperbuild agent setup --claude`를 실행해 두면 에이전트가 내장 `hyperbuild mcp` 도구를 쓰거나 `--format agent` 모드로 빌드하게 됩니다. 5만 줄짜리 `xcodebuild` 원시 로그를 **25줄 이내의 핵심 에러 + 코드 위치 + Fix-it 제안으로 압축해 토큰 소모를 99% 줄여주며**, 서브에이전트 3~4개가 동시에 `clone-workspace` 샌드박스에서 빌드해도 `HostResourceGovernor`가 메모리를 조율해 맥북이 절대 멈추지 않습니다.
+오히려 **AI 에이전트 환경에서 체감 효과가 가장 큽니다.** `hyperbuild agent setup --claude`를 실행해 두면 에이전트가 내장 `hyperbuild mcp`(7종 도구)를 쓰거나 `--format agent` 모드로 빌드하게 됩니다. 5만 줄짜리 `xcodebuild` 원시 로그를 **25줄 이내의 핵심 에러 + 코드 위치 + Fix-it 제안으로 압축해 토큰 소모를 99% 줄여주며**, 서브에이전트 3~4개가 동시에 `clone-workspace` 샌드박스에서 빌드해도 `HostResourceGovernor`가 메모리를 조율해 맥북이 절대 멈추지 않습니다.
+
+### Q8. 아무도 빌드한 적 없는 완전 신규 프로젝트나 캐시 0% 최초 빌드도 빨라지나요?
+네! `v0.5.0`부터 **L0 RAM Write-Behind 스토어 버퍼**(캐시 기록 디스크 대기 `0ms`)와 **Eager WMO 포워딩**이 기본 작동하며, `hyperbuild warmup`으로 Apple SDK 모듈을 미리 예열하고 `--fast-cold`(`--profile fast`) 옵션을 켜면 불필요한 `dsymutil`·AppIntents 스캔·링커 중복 제거를 건너뛰어 **신규 프로젝트 첫 빌드를 54.5%(2.20배) 앞당깁니다**. 사내에 여러 대의 Mac 빌드 서버가 있다면 `--rbe-worker` + `--distributed-compile`로 코어를 합쳐 분산 컴파일할 수도 있습니다.

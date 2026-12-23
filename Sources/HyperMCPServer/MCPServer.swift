@@ -62,7 +62,7 @@ public final class HyperMCPServer: @unchecked Sendable {
                 ],
                 "serverInfo": [
                     "name": "hyperbuild",
-                    "version": "0.4.0"
+                    "version": "0.5.0"
                 ]
             ]
             return encodeResult(id: requestID, result: result)
@@ -123,6 +123,9 @@ public final class HyperMCPServer: @unchecked Sendable {
         case "hyperbuild_telemetry":
             return await runTelemetryTool(arguments: arguments)
 
+        case "hyperbuild_warmup":
+            return await runWarmupTool(arguments: arguments)
+
         default:
             return ("Unknown tool '\(name)'.", true)
         }
@@ -159,13 +162,15 @@ public final class HyperMCPServer: @unchecked Sendable {
 
         let onlyTesting = (arguments["only_testing"] as? [String]) ?? []
         let skipTesting = (arguments["skip_testing"] as? [String]) ?? []
+        let fastCold = arguments["fast_cold"] as? Bool
 
         let opts = HyperBuildRequestOptions(
             action: action,
             socketPath: defaultSocketPath,
             workingDirectory: workingDir,
-            requestedProfile: .agent,
+            requestedProfile: fastCold == true ? .fast : .agent,
             outputFormat: .agent,
+            fastColdOverride: fastCold,
             onlyTesting: onlyTesting,
             skipTesting: skipTesting,
             passthroughArgs: passthrough,
@@ -293,6 +298,30 @@ public final class HyperMCPServer: @unchecked Sendable {
         return (String(decoding: data, as: UTF8.self), false)
     }
 
+    private func runWarmupTool(arguments: [String: Any]) async -> (String, Bool) {
+        let dirPath = (arguments["directory"] as? String) ?? FileManager.default.currentDirectoryPath
+        let platforms = (arguments["platforms"] as? [String]) ?? []
+        let sdkOnly = (arguments["sdk_only"] as? Bool) ?? false
+        let opts = WarmupOptions(
+            workingDirectory: URL(fileURLWithPath: dirPath, isDirectory: true),
+            socketPath: defaultSocketPath,
+            hyperbuildBinaryPath: hyperbuildBinaryPath,
+            platforms: platforms,
+            sdkOnly: sdkOnly,
+            resolveDependencies: !sdkOnly,
+            quiet: true
+        )
+        do {
+            let report = try await HyperToolchainWarmup.execute(opts)
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try enc.encode(report)
+            return (String(decoding: data, as: UTF8.self), false)
+        } catch {
+            return ("[hyperbuild:mcp] Warmup failed: \(error.localizedDescription)", true)
+        }
+    }
+
     // MARK: - Tool Schemas
 
     public static func toolDefinitions() -> [[String: Any]] {
@@ -310,6 +339,7 @@ public final class HyperMCPServer: @unchecked Sendable {
                         "destination": ["type": "string", "description": "Optional destination (e.g. 'generic/platform=iOS Simulator')."],
                         "target": ["type": "string", "description": "Optional specific target name."],
                         "clean": ["type": "boolean", "description": "Run clean before building."],
+                        "fast_cold": ["type": "boolean", "description": "Enable fast-cold verification mode (bypasses dsymutil, AppIntents scan, and ld deduplication on 0%-cache first builds)."],
                         "extra_args": ["type": "array", "items": ["type": "string"], "description": "Extra xcodebuild or swift build flags."]
                     ]
                 ]
@@ -371,6 +401,18 @@ public final class HyperMCPServer: @unchecked Sendable {
                     "type": "object",
                     "properties": [
                         "socket_path": ["type": "string", "description": "Optional custom daemon Unix socket path."]
+                    ]
+                ]
+            ],
+            [
+                "name": "hyperbuild_warmup",
+                "description": "Pre-warm Apple SDK Explicit Modules, SDKStatCaches, Clang modules, and external package dependencies into the shared CAS before first project build.",
+                "inputSchema": [
+                    "type": "object",
+                    "properties": [
+                        "directory": ["type": "string", "description": "Project root directory."],
+                        "platforms": ["type": "array", "items": ["type": "string"], "description": "SDK platforms to pre-warm (e.g. ['macosx', 'iphonesimulator'])."],
+                        "sdk_only": ["type": "boolean", "description": "Pre-warm only Apple SDK modules without resolving external project packages."]
                     ]
                 ]
             ]

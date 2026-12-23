@@ -14,7 +14,7 @@ import HyperProjectConfig
 import HyperStorageEngine
 
 public enum HyperBuildVersion {
-    public static let current = "0.4.0"
+    public static let current = "0.5.0"
 }
 
 @main
@@ -69,6 +69,20 @@ struct HyperBuildCLI {
                 await server.runStdioLoop()
             case "discover":
                 try runDiscoverCommand(Array(args.dropFirst()))
+            case "warmup":
+                try await runWarmupCommand(Array(args.dropFirst()), selfBin: selfBin)
+            case "script-cache":
+                let code = try await runScriptCacheCommand(Array(args.dropFirst()))
+                if code != 0 {
+                    Darwin.exit(code)
+                }
+            case "compile-launcher":
+                let code = await runCompileLauncherCommand(Array(args.dropFirst()))
+                if code != 0 {
+                    Darwin.exit(code)
+                }
+            case "flush":
+                try await runFlushCommand(Array(args.dropFirst()))
             case "clone-workspace":
                 try runCloneWorkspaceCommand(Array(args.dropFirst()))
             case "gc":
@@ -109,6 +123,9 @@ struct HyperBuildCLI {
         var isShimXcodebuild = false
         var useSharedScanner = true
         var forceExplicitClang = false
+        var fastColdOverride: Bool?
+        var adaptiveWMOOverride: Bool?
+        var distributedCompileOverride: Bool?
         var explicitDisableIndexStore: Bool?
         var explicitEnableWholeModule: Bool?
         var enableActoolCache: Bool?
@@ -171,6 +188,18 @@ struct HyperBuildCLI {
                 forceExplicitClang = false
             case "--force-explicit-clang-modules":
                 forceExplicitClang = true
+            case "--fast-cold":
+                fastColdOverride = true
+            case "--no-fast-cold":
+                fastColdOverride = false
+            case "--adaptive-threads":
+                adaptiveWMOOverride = true
+            case "--no-adaptive-threads":
+                adaptiveWMOOverride = false
+            case "--distributed-compile":
+                distributedCompileOverride = true
+            case "--no-distributed-compile":
+                distributedCompileOverride = false
             case "--keep-index-store":
                 explicitDisableIndexStore = false
             case "--disable-index-store":
@@ -233,6 +262,9 @@ struct HyperBuildCLI {
             cacheModeOverride: cacheMode,
             useSharedScanner: useSharedScanner,
             forceExplicitClang: forceExplicitClang,
+            fastColdOverride: fastColdOverride,
+            adaptiveWMOThreadsOverride: adaptiveWMOOverride,
+            distributedCompileOverride: distributedCompileOverride,
             explicitDisableIndexStore: explicitDisableIndexStore,
             explicitEnableWholeModule: explicitEnableWholeModule,
             enableActoolCacheOverride: enableActoolCache,
@@ -267,6 +299,7 @@ struct HyperBuildCLI {
         var clusterHost: String?
         var clusterPort: Int?
         var clusterSeeds: [(host: String, port: Int)] = []
+        var rbeWorkers: [(host: String, port: Int)] = cfg.rbeWorkers.compactMap { parseHostPort($0) }
         var readToken = ProcessInfo.processInfo.environment["HYPERBUILD_READ_TOKEN"]
         var writeToken = ProcessInfo.processInfo.environment["HYPERBUILD_WRITE_TOKEN"]
         var remoteToken = cfg.bearerToken
@@ -314,6 +347,11 @@ struct HyperBuildCLI {
                 if i < args.count, let (h, p) = parseHostPort(args[i]) {
                     clusterSeeds.append((h, p))
                 }
+            case "--rbe-worker":
+                i += 1
+                if i < args.count, let (h, p) = parseHostPort(args[i]) {
+                    rbeWorkers.append((h, p))
+                }
             case "--read-token":
                 i += 1; if i < args.count { readToken = args[i] }
             case "--write-token":
@@ -352,6 +390,7 @@ struct HyperBuildCLI {
             clusterBindHost: clusterHost,
             clusterBindPort: clusterPort,
             clusterSeeds: clusterSeeds,
+            rbeWorkers: rbeWorkers,
             readToken: readToken,
             writeToken: writeToken,
             remoteBearerToken: remoteToken,
@@ -451,7 +490,174 @@ struct HyperBuildCLI {
         }
         print("Remote Token RBAC     : \(snap.authEnabled ? "enabled" : "disabled")")
         print("APFS Zero-Copy Clones : \(snap.zeroCopyCloneHits)")
+        print("L0 Write-Behind Queue : \(snap.writeBehindPendingOps) pending / \(snap.writeBehindFlushedOps) flushed")
+        if snap.distributedCompileJobs > 0 {
+            print("Distributed RBE Jobs  : \(snap.distributedCompileJobs) compiled")
+        }
         print("Host Governor         : \(snap.activeConcurrentBuilds) active builds | \(snap.totalPhysicalCores) physical cores | \(snap.availableMemoryMB) MB avail | thermal: \(snap.thermalState)")
+    }
+
+    private static func runWarmupCommand(_ args: [String], selfBin: String) async throws {
+        var dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        var socketPath = HyperPaths.defaultSocketPath
+        var platforms: [String] = []
+        var sdkOnly = false
+        var jsonOut = false
+
+        var i = 0
+        while i < args.count {
+            switch args[i] {
+            case "--dir":
+                i += 1; if i < args.count { dir = URL(fileURLWithPath: args[i], isDirectory: true) }
+            case "--socket":
+                i += 1; if i < args.count { socketPath = args[i] }
+            case "--platforms":
+                i += 1
+                if i < args.count {
+                    platforms = args[i].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                }
+            case "--sdk-only":
+                sdkOnly = true
+            case "--json":
+                jsonOut = true
+            default:
+                break
+            }
+            i += 1
+        }
+
+        let opts = WarmupOptions(
+            workingDirectory: dir,
+            socketPath: socketPath,
+            hyperbuildBinaryPath: selfBin,
+            platforms: platforms,
+            sdkOnly: sdkOnly,
+            resolveDependencies: !sdkOnly,
+            quiet: jsonOut
+        )
+        let report = try await HyperToolchainWarmup.execute(opts)
+        if jsonOut {
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try enc.encode(report)
+            print(String(decoding: data, as: UTF8.self))
+        }
+    }
+
+    private static func runScriptCacheCommand(_ args: [String]) async throws -> Int32 {
+        var phaseName = ProcessInfo.processInfo.environment["TARGET_NAME"] ?? "RunScript"
+        var socketPath = HyperPaths.defaultSocketPath
+        var inputs: [String] = []
+        var outputs: [String] = []
+        var command: [String] = []
+        var inCommand = false
+
+        var i = 0
+        while i < args.count {
+            if inCommand {
+                command.append(args[i])
+                i += 1
+                continue
+            }
+            switch args[i] {
+            case "--":
+                inCommand = true
+            case "--name":
+                i += 1; if i < args.count { phaseName = args[i] }
+            case "--socket":
+                i += 1; if i < args.count { socketPath = args[i] }
+            case "--input":
+                i += 1; if i < args.count { inputs.append(args[i]) }
+            case "--output":
+                i += 1; if i < args.count { outputs.append(args[i]) }
+            default:
+                command.append(contentsOf: args[i...])
+                inCommand = true
+                i = args.count
+                continue
+            }
+            i += 1
+        }
+
+        let outcome = try await HyperScriptMemoizer.runMemoized(
+            phaseName: phaseName,
+            declaredInputs: inputs,
+            declaredOutputs: outputs,
+            command: command,
+            socketPath: socketPath
+        )
+        return outcome.exitCode
+    }
+
+    private static func runCompileLauncherCommand(_ args: [String]) async -> Int32 {
+        var socketPath = ProcessInfo.processInfo.environment["HYPERBUILD_CAS_SOCKET"] ?? HyperPaths.defaultSocketPath
+        var adaptive = false
+        var distributed = false
+        var compilerAndArgs: [String] = []
+        var inCompiler = false
+
+        var i = 0
+        while i < args.count {
+            if inCompiler {
+                compilerAndArgs.append(args[i])
+                i += 1
+                continue
+            }
+            switch args[i] {
+            case "--":
+                inCompiler = true
+            case "--socket":
+                i += 1; if i < args.count { socketPath = args[i] }
+            case "--adaptive-threads":
+                adaptive = true
+            case "--distributed":
+                distributed = true
+            default:
+                compilerAndArgs.append(contentsOf: args[i...])
+                inCompiler = true
+                i = args.count
+                continue
+            }
+            i += 1
+        }
+
+        guard let compiler = compilerAndArgs.first else {
+            fputs("[hyperbuild:compile-launcher] Missing compiler executable.\n", stderr)
+            return 2
+        }
+
+        let slotURL = URL(fileURLWithPath: socketPath)
+            .resolvingSymlinksInPath()
+            .deletingLastPathComponent()
+            .appendingPathComponent("adaptive-cores.slot")
+
+        let opts = DistributedCompileLauncher.Options(
+            socketPath: socketPath,
+            slotFileURL: slotURL,
+            adaptiveThreads: adaptive,
+            distributed: distributed,
+            compilerPath: compiler,
+            compilerArgs: Array(compilerAndArgs.dropFirst())
+        )
+        return await DistributedCompileLauncher.execute(opts)
+    }
+
+    private static func runFlushCommand(_ args: [String]) async throws {
+        var socketPath = HyperPaths.defaultSocketPath
+        var i = 0
+        while i < args.count {
+            if args[i] == "--socket", i + 1 < args.count {
+                socketPath = args[i + 1]
+                i += 2
+            } else {
+                i += 1
+            }
+        }
+        let client = HyperGRPCClient(endpoint: .unixSocket(socketPath))
+        let raw = try await client.unaryCall(path: HyperGRPCPath.controlFlush, requestProtobuf: Data(), timeoutSeconds: 60)
+        let resp = try JSONDecoder().decode(FlushWriteBehindResponse.self, from: raw)
+        await client.shutdown()
+        print("[hyperbuild] Flushed L0 write-behind store buffer: \(resp.drainedOperations) operations drained in \(resp.durationMilliseconds) ms.")
     }
 
     private static func runDiscoverCommand(_ args: [String]) throws {
@@ -625,8 +831,14 @@ struct HyperBuildCLI {
         HyperSwiftBuild \(HyperBuildVersion.current) - Multi-IDE, Editor & AI Agent Accelerated Apple Build Engine
 
         BUILD & TEST:
-          hyperbuild build [--profile auto|ci|ide|agent|preview] [--format human|agent|json|ndjson|sarif] [--] [args...]
-          hyperbuild test  [--profile auto|agent|ide|ci] [--format human|agent|json] [--only <Target/Suite>] [--] [args...]
+          hyperbuild build [--profile auto|ci|fast|ide|agent|preview] [--fast-cold] [--adaptive-threads] [--distributed-compile] [--format human|agent|json|ndjson|sarif] [--] [args...]
+          hyperbuild test  [--profile auto|agent|ide|ci|fast] [--fast-cold] [--format human|agent|json] [--only <Target/Suite>] [--] [args...]
+
+        COLD-BUILD ACCELERATION & PRE-WARMING:
+          hyperbuild warmup [--dir <path>] [--platforms macosx,iphonesimulator] [--sdk-only] [--json]
+          hyperbuild script-cache [--name <phase>] [--input <path>]... [--output <path>]... -- <command...>
+          hyperbuild compile-launcher [--adaptive-threads] [--distributed] -- <compiler> <args...>
+          hyperbuild flush [--socket <path>]
 
         IDE, EDITOR & AI AGENT INTEGRATIONS:
           hyperbuild init [--bsp] [--vscode] [--zed] [--xcode] [--all] [--hub <host:port>]
@@ -639,7 +851,7 @@ struct HyperBuildCLI {
           hyperbuild discover [--dir <path>] [--simulators]
 
         DAEMON & CLUSTER OPERATIONS:
-          hyperbuild daemon [--socket <path>] [--tcp-bind <host:port>] [--remote-hub <host:port>] [--mode local-only|read-only|read-write] [--max-size-gb <GB>] [--l3-dir <path>]
+          hyperbuild daemon [--socket <path>] [--tcp-bind <host:port>] [--remote-hub <host:port>] [--rbe-worker <host:port>] [--mode local-only|read-only|read-write] [--max-size-gb <GB>] [--l3-dir <path>]
           hyperbuild status [--socket <path> | --hub <host:port>] [--token <tok>] [--json]
           hyperbuild gc [--socket <path> | --hub <host:port>] [--max-size-gb <GB>]
           hyperbuild signature-hash <file-or-dir> [--json]

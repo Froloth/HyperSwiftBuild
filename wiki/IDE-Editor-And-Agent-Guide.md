@@ -15,14 +15,15 @@ A common trap is forcing exact CI flags onto an interactive developer laptop:
 * Inside an **interactive IDE (`ide` / `preview` profile)**, turning off the Index Store breaks **Jump to Definition, Find References, and autocomplete**, while forcing `wholemodule` on Debug targets hurts single-file incremental rebuilds, LLDB local variable inspection, and **SwiftUI Previews**.
 * For an **AI coding agent (`agent` profile)**, dumping 50,000 raw `xcodebuild` log lines into standard output burns **100,000+ LLM context tokens** on harmless compile noise and hides the real error.
 
-Starting in `v0.4.0`, `hyperbuild` automatically detects who triggered the build and switches profiles cleanly:
+Starting in `v0.5.0`, `hyperbuild` automatically detects who triggered the build and switches across 5 profiles cleanly:
 
 | Profile (`--profile`) | Triggered By | Code Intelligence (`IndexStore`) | Compilation Strategy | Output Stream |
 | --- | --- | :---: | --- | --- |
 | **`ide`** | Xcode `⌘B`, VS Code, Cursor, Zed, Neovim | **Kept ON (100% LSP & jump support)** | Preserves Debug incremental + shares L1/L2 CAS | Standard editor diagnostics |
 | **`preview`** | SwiftUI Canvas / Previews | **Kept ON** | Preserves Dynamic Replacement + cached deps | Native Xcode Previews stream |
 | **`agent`** | Claude Code, Antigravity, Codex, MCP tools | Auto (kept only if already present) | Fast incremental edits + 100% CAS hits on deps | **50,000 lines → <30-line error & fix-it digest** |
-| **`ci`** | CI runners, `archive` release builds | **Turned OFF (saves disk I/O)** | **Full Parallel WMO multi-lane highway** | Full build timing & CAS telemetry |
+| **`ci`** | CI runners, `archive` release builds | **Turned OFF (saves disk I/O)** | **Full Parallel WMO + Eager Module Forwarding** | Full build timing & CAS telemetry |
+| **`fast`** | `--profile fast` / `--fast-cold` first builds | **Turned OFF** | **Bypasses `dsymutil`, AppIntents scan & `ld` dedup (`-54.5%` cold)** | Fast dev / PR verification |
 
 ```mermaid
 flowchart TD
@@ -33,11 +34,11 @@ flowchart TD
         AG["🤖 AI Agents (Claude / Codex / Antigravity)"]
     end
 
-    subgraph Adapters["HyperSwiftBuild v0.4.0 Integration Surfaces"]
+    subgraph Adapters["HyperSwiftBuild v0.5.0 Integration Surfaces"]
         XCHook["Global xcconfig & SWBBuildService Proxy<br/>(ide / preview profile)"]
         BSP["Built-in hyperbuild bsp Server<br/>(Unified LSP cache + 7ms Early-Cutoff)"]
         Shim["Transparent xcodebuild PATH Shim<br/>(Zero-config SweetPad · Fastlane · Tuist)"]
-        MCP["Built-in hyperbuild mcp & --format agent<br/>(6 Agent Tools + 99% Token Compression)"]
+        MCP["Built-in hyperbuild mcp & --format agent<br/>(7 Agent Tools + 99% Token Compression)"]
     end
 
     Vault["🏦 Single Shared Vault (~/.hyperbuild) & 🚦 HostResourceGovernor"]

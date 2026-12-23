@@ -104,6 +104,12 @@ enum IntegrationSetupManager {
 
             [agent]
             keep_index_store = false
+
+            [cold_build]
+            fast_verification = false
+            adaptive_wmo_threads = false
+            distributed_compile = false
+            # rbe_workers = ["10.0.1.21:9877", "10.0.1.22:9877"]
             """
             try tomlText.write(to: tomlURL, atomically: true, encoding: .utf8)
             print("[hyperbuild] Created \(tomlURL.path)")

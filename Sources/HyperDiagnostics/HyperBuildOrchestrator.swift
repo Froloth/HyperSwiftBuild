@@ -5,6 +5,7 @@
 import Darwin
 import Foundation
 import HyperCASProtocol
+import HyperHostGovernor
 import HyperProjectConfig
 import HyperStorageEngine
 
@@ -21,6 +22,9 @@ public struct HyperBuildRequestOptions: Sendable {
     public var cacheModeOverride: CacheSyncMode?
     public var useSharedScanner: Bool
     public var forceExplicitClang: Bool
+    public var fastColdOverride: Bool?
+    public var adaptiveWMOThreadsOverride: Bool?
+    public var distributedCompileOverride: Bool?
     public var explicitDisableIndexStore: Bool?
     public var explicitEnableWholeModule: Bool?
     public var enableActoolCacheOverride: Bool?
@@ -45,6 +49,9 @@ public struct HyperBuildRequestOptions: Sendable {
         cacheModeOverride: CacheSyncMode? = nil,
         useSharedScanner: Bool = true,
         forceExplicitClang: Bool = false,
+        fastColdOverride: Bool? = nil,
+        adaptiveWMOThreadsOverride: Bool? = nil,
+        distributedCompileOverride: Bool? = nil,
         explicitDisableIndexStore: Bool? = nil,
         explicitEnableWholeModule: Bool? = nil,
         enableActoolCacheOverride: Bool? = nil,
@@ -63,11 +70,14 @@ public struct HyperBuildRequestOptions: Sendable {
         self.outputFormat = outputFormat
         self.remoteHubOverride = remoteHubOverride
         self.remoteTokenOverride = remoteTokenOverride
-        self.maxStorageGBOverride = maxStorageGBOverride
+        self.maxStorageGBOverride = maxStorageGBArgSanitized(maxStorageGBOverride)
         self.l3DirOverride = l3DirOverride
         self.cacheModeOverride = cacheModeOverride
         self.useSharedScanner = useSharedScanner
         self.forceExplicitClang = forceExplicitClang
+        self.fastColdOverride = fastColdOverride
+        self.adaptiveWMOThreadsOverride = adaptiveWMOThreadsOverride
+        self.distributedCompileOverride = distributedCompileOverride
         self.explicitDisableIndexStore = explicitDisableIndexStore
         self.explicitEnableWholeModule = explicitEnableWholeModule
         self.enableActoolCacheOverride = enableActoolCacheOverride
@@ -80,6 +90,8 @@ public struct HyperBuildRequestOptions: Sendable {
         self.quietSubprocessOutput = quietSubprocessOutput
     }
 }
+
+private func maxStorageGBArgSanitized(_ v: String?) -> String? { v }
 
 /// Shared build & test execution orchestrator powering `hyperbuild build`, `hyperbuild test`,
 /// transparent `xcodebuild` PATH shims, and `hyperbuild mcp` agent tools.
@@ -142,6 +154,18 @@ public enum HyperBuildOrchestrator {
             configuredDefault: resolvedCfg.defaultProfile
         )
         var plan = ProfileSettingsPlan.make(for: profile, config: resolvedCfg)
+        if let fastCold = options.fastColdOverride {
+            if fastCold {
+                plan.applyFastColdOverrides()
+            } else {
+                plan.fastColdVerification = false
+                plan.skipDsymGeneration = false
+                plan.skipAppIntentsMetadata = false
+                plan.eagerLinking = false
+            }
+        }
+        if let adaptive = options.adaptiveWMOThreadsOverride { plan.adaptiveWMOThreads = adaptive }
+        if let dist = options.distributedCompileOverride { plan.distributedCompile = dist }
         if let dIdx = options.explicitDisableIndexStore { plan.disableIndexStore = dIdx }
         if let eWMO = options.explicitEnableWholeModule {
             plan.forceWholeModule = eWMO
@@ -158,7 +182,8 @@ public enum HyperBuildOrchestrator {
             remoteToken: remoteToken,
             maxStorageGBArg: maxSizeGB,
             l3DirArg: l3Dir,
-            cacheMode: cacheMode
+            cacheMode: cacheMode,
+            rbeWorkers: resolvedCfg.rbeWorkers
         )
 
         let client = HyperGRPCClient(endpoint: .unixSocket(options.socketPath))
@@ -306,7 +331,8 @@ public enum HyperBuildOrchestrator {
         remoteToken: String? = nil,
         maxStorageGBArg: String? = nil,
         l3DirArg: String? = nil,
-        cacheMode: CacheSyncMode = .localOnly
+        cacheMode: CacheSyncMode = .localOnly,
+        rbeWorkers: [String] = []
     ) async throws {
         if FileManager.default.fileExists(atPath: socketPath) {
             if (try? await fetchStats(endpoint: .unixSocket(socketPath))) != nil {
@@ -335,6 +361,9 @@ public enum HyperBuildOrchestrator {
         }
         if let l3DirArg, !l3DirArg.isEmpty {
             daemonArgs.append(contentsOf: ["--l3-dir", l3DirArg])
+        }
+        for worker in rbeWorkers where !worker.isEmpty {
+            daemonArgs.append(contentsOf: ["--rbe-worker", worker])
         }
 
         let proc = Process()
@@ -378,6 +407,67 @@ public enum HyperBuildOrchestrator {
         #!/bin/sh
         export HYPERBUILD_CAS_SOCKET="\(socketPath)"
         exec "\(shimURL.path)" "$@"
+        """
+        do {
+            try script.write(to: wrapperURL, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wrapperURL.path)
+            return wrapperURL.path
+        } catch {
+            return nil
+        }
+    }
+
+    public static func prepareCompilerLauncherScript(
+        socketPath: String,
+        hyperbuildBinaryPath: String,
+        wrapperBasename: String,
+        modeFlags: [String]
+    ) -> String? {
+        let resolvedBin = resolveExecutablePath(hyperbuildBinaryPath)
+        guard FileManager.default.isExecutableFile(atPath: resolvedBin) else { return nil }
+        let homeURL = URL(fileURLWithPath: socketPath).resolvingSymlinksInPath().deletingLastPathComponent()
+        let wrapperDir = homeURL.appendingPathComponent("tool-shims", isDirectory: true)
+        try? FileManager.default.createDirectory(at: wrapperDir, withIntermediateDirectories: true)
+        let wrapperURL = wrapperDir.appendingPathComponent(wrapperBasename)
+        let flagsJoined = modeFlags.map { "\"\($0)\"" }.joined(separator: " ")
+        let script = """
+        #!/bin/sh
+        export HYPERBUILD_CAS_SOCKET="\(socketPath)"
+        export HYPERBUILD_HOME="\(homeURL.path)"
+        exec "\(resolvedBin)" compile-launcher \(flagsJoined) -- "$@"
+        """
+        do {
+            try script.write(to: wrapperURL, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wrapperURL.path)
+            return wrapperURL.path
+        } catch {
+            return nil
+        }
+    }
+
+    public static func prepareSwiftCompilerLauncherScript(
+        socketPath: String,
+        hyperbuildBinaryPath: String,
+        adaptiveThreads: Bool,
+        distributed: Bool
+    ) -> String? {
+        let resolvedBin = resolveExecutablePath(hyperbuildBinaryPath)
+        guard FileManager.default.isExecutableFile(atPath: resolvedBin) else { return nil }
+        let realSwiftc = "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+        let swiftCompiler = FileManager.default.isExecutableFile(atPath: realSwiftc) ? realSwiftc : "/usr/bin/swiftc"
+        var flags: [String] = []
+        if adaptiveThreads { flags.append("--adaptive-threads") }
+        if distributed { flags.append("--distributed") }
+        let homeURL = URL(fileURLWithPath: socketPath).resolvingSymlinksInPath().deletingLastPathComponent()
+        let wrapperDir = homeURL.appendingPathComponent("tool-shims", isDirectory: true)
+        try? FileManager.default.createDirectory(at: wrapperDir, withIntermediateDirectories: true)
+        let wrapperURL = wrapperDir.appendingPathComponent("hyperbuild-swiftc-launcher")
+        let flagsJoined = flags.map { "\"\($0)\"" }.joined(separator: " ")
+        let script = """
+        #!/bin/sh
+        export HYPERBUILD_CAS_SOCKET="\(socketPath)"
+        export HYPERBUILD_HOME="\(homeURL.path)"
+        exec "\(resolvedBin)" compile-launcher \(flagsJoined) -- "\(swiftCompiler)" "$@"
         """
         do {
             try script.write(to: wrapperURL, atomically: true, encoding: .utf8)
@@ -437,6 +527,9 @@ public enum HyperBuildOrchestrator {
         SDK_EXPLICIT_MODULES_OUTPUT_PATH = \(sdkExpDir.path)
         SDK_STAT_CACHE_DIR = \(statDir.path)
         SWIFT_USE_PARALLEL_WHOLE_MODULE_OPTIMIZATION = YES
+        SWIFT_USE_PARALLEL_WMO_TARGETS = YES
+        SWIFT_EAGER_MODULE_EMISSION_IN_WMO = YES
+        SWIFT_VALIDATE_CLANG_MODULES_ONCE_PER_BUILD_SESSION = YES
         SWIFT_ENABLE_COMPILE_CACHE = YES
         CLANG_ENABLE_COMPILE_CACHE = YES
         SWIFT_USE_INTEGRATED_DRIVER = YES
@@ -647,13 +740,42 @@ public enum HyperBuildOrchestrator {
         }
         if plan.enableParallelWMO {
             injectedSettings.append("SWIFT_USE_PARALLEL_WHOLE_MODULE_OPTIMIZATION=YES")
+            injectedSettings.append("SWIFT_USE_PARALLEL_WMO_TARGETS=YES")
+        }
+        if plan.eagerModuleEmissionInWMO {
+            injectedSettings.append("SWIFT_EAGER_MODULE_EMISSION_IN_WMO=YES")
+        }
+        if plan.validateClangModulesOnce {
+            injectedSettings.append("SWIFT_VALIDATE_CLANG_MODULES_ONCE_PER_BUILD_SESSION=YES")
+        }
+        if plan.fuseBuildPhases {
+            injectedSettings.append("FUSE_BUILD_PHASES=YES")
+        }
+        if plan.fuseBuildScriptPhases {
+            injectedSettings.append("FUSE_BUILD_SCRIPT_PHASES=YES")
+        }
+        if plan.eagerLinking {
+            injectedSettings.append("EAGER_LINKING=YES")
+        }
+        if plan.skipLinkerDeduplication {
+            injectedSettings.append("LD_DONT_RUN_DEDUPLICATION=YES")
+        }
+        if plan.skipDsymGeneration {
+            injectedSettings.append("DEBUG_INFORMATION_FORMAT=dwarf")
+            injectedSettings.append("DWARF_DSYM_FILE_SHOULD_ACCOMPANY_PRODUCT=NO")
+        }
+        if plan.skipAppIntentsMetadata {
+            injectedSettings.append("LM_SKIP_METADATA_EXTRACTION=YES")
         }
         if plan.persistDerivedCaches {
+            let persistentModuleCacheDir = l1HomeURL.appendingPathComponent("clang-module-cache.noindex", isDirectory: true)
+            try? FileManager.default.createDirectory(at: persistentModuleCacheDir, withIntermediateDirectories: true)
             injectedSettings.append(contentsOf: [
                 "COMPILATION_CACHE_CAS_PATH=\(persistentPluginCASDir.path)",
                 "COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES",
                 "SDK_EXPLICIT_MODULES_OUTPUT_PATH=\(persistentSDKExplicitDir.path)",
-                "SDK_STAT_CACHE_DIR=\(persistentStatCacheRootDir.path)"
+                "SDK_STAT_CACHE_DIR=\(persistentStatCacheRootDir.path)",
+                "MODULE_CACHE_DIR=\(persistentModuleCacheDir.path)"
             ])
         }
         if options.forceExplicitClang {
@@ -661,6 +783,25 @@ public enum HyperBuildOrchestrator {
         }
         if plan.disableIndexStore {
             injectedSettings.append("COMPILER_INDEX_STORE_ENABLE=NO")
+        }
+        if plan.distributedCompile,
+           let clangLauncher = prepareCompilerLauncherScript(
+               socketPath: options.socketPath,
+               hyperbuildBinaryPath: options.hyperbuildBinaryPath,
+               wrapperBasename: "hyperbuild-cc-launcher",
+               modeFlags: ["--distributed"]
+           ) {
+            injectedSettings.append("C_COMPILER_LAUNCHER=\(clangLauncher)")
+            injectedSettings.append("CLANG_ENABLE_EXPLICIT_MODULES_WITH_COMPILER_LAUNCHER=YES")
+        }
+        if (plan.adaptiveWMOThreads || plan.distributedCompile),
+           let swiftLauncher = prepareSwiftCompilerLauncherScript(
+               socketPath: options.socketPath,
+               hyperbuildBinaryPath: options.hyperbuildBinaryPath,
+               adaptiveThreads: plan.adaptiveWMOThreads,
+               distributed: plan.distributedCompile
+           ) {
+            injectedSettings.append("SWIFT_EXEC=\(swiftLauncher)")
         }
         if plan.enableActoolCache,
            let actoolWrapper = prepareToolWrapperScript(
@@ -684,7 +825,8 @@ public enum HyperBuildOrchestrator {
         var extraPrefixMappings: [String] = [
             "$(OBJROOT)=/^objroot",
             "$(SYMROOT)=/^symroot",
-            "$(DERIVED_DATA_DIR)=/^dd"
+            "$(DERIVED_DATA_DIR)=/^dd",
+            "$(MODULE_CACHE_DIR)=/^modcache"
         ]
         if let ddRoot = extractOptionValue("-derivedDataPath", in: normalizedXcodeArgs) {
             let resolvedDD = URL(fileURLWithPath: ddRoot).resolvingSymlinksInPath().path

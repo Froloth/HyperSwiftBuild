@@ -190,3 +190,107 @@ public enum APFSWorkspaceCloner {
         )
     }
 }
+
+/// Cross-process lock-free/flock adaptive thread allocator for Long-Pole WMO compilation targets.
+/// Prevents `N * M` thread oversubscription during wide target waves while dynamically bursting all idle physical cores
+/// onto the final 1–3 Long-Pole straggler modules at the tail of a 0%-cache cold build.
+public struct AdaptiveCoreBalancer: Sendable {
+    public struct ScopedTicket: Sendable {
+        public let activeCompilers: Int
+        public let recommendedThreads: Int
+        fileprivate let slotFilePath: String
+    }
+
+    private let slotFilePath: String
+    private let staleSeconds: Int64 = 180
+
+    public init(slotFileURL: URL) {
+        self.slotFilePath = slotFileURL.path
+        try? FileManager.default.createDirectory(
+            at: slotFileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+    }
+
+    public func acquireCompilerTicket(totalPhysicalCores: Int? = nil) -> ScopedTicket {
+        let cores = max(2, totalPhysicalCores ?? MacHardwareTelemetry.sample().totalPhysicalCores)
+        let active = mutateCounter(delta: 1)
+        let recommended = Self.computeOptimalThreads(totalPhysicalCores: cores, activeCompilers: active)
+        return ScopedTicket(
+            activeCompilers: active,
+            recommendedThreads: recommended,
+            slotFilePath: slotFilePath
+        )
+    }
+
+    public func releaseCompilerTicket(_ ticket: ScopedTicket) {
+        _ = mutateCounter(delta: -1)
+    }
+
+    public func currentActiveCompilers() -> Int {
+        mutateCounter(delta: 0)
+    }
+
+    /// Computes dynamic thread issue width:
+    /// - 1 active Long-Pole straggler on 18-core Mac -> 18 threads (100% chip burst)
+    /// - 2 active Long-Pole modules on 18-core Mac   -> 9 threads each
+    /// - 9+ active modules in wide DAG wave          -> 2 threads each (eliminates context-switch thrashing)
+    public static func computeOptimalThreads(totalPhysicalCores: Int, activeCompilers: Int) -> Int {
+        let safeCores = max(2, totalPhysicalCores)
+        let safeActive = max(1, activeCompilers)
+        return max(2, min(safeCores, safeCores / safeActive))
+    }
+
+    private func mutateCounter(delta: Int32) -> Int {
+        let fd = Darwin.open(slotFilePath, O_CREAT | O_RDWR, 0o644)
+        guard fd >= 0 else { return 1 }
+        defer { Darwin.close(fd) }
+
+        var writeLock = Darwin.flock(
+            l_start: 0,
+            l_len: 0,
+            l_pid: 0,
+            l_type: Int16(F_WRLCK),
+            l_whence: Int16(SEEK_SET)
+        )
+        guard Darwin.fcntl(fd, F_SETLKW, &writeLock) != -1 else { return 1 }
+        defer {
+            var unlock = Darwin.flock(
+                l_start: 0,
+                l_len: 0,
+                l_pid: 0,
+                l_type: Int16(F_UNLCK),
+                l_whence: Int16(SEEK_SET)
+            )
+            _ = Darwin.fcntl(fd, F_SETLK, &unlock)
+        }
+
+        var buf = [Int64](repeating: 0, count: 2) // [0] = active count, [1] = unix timestamp
+        let byteLen = MemoryLayout<Int64>.size * 2
+        let readBytes = buf.withUnsafeMutableBytes { rawPtr -> Int in
+            guard let base = rawPtr.baseAddress else { return 0 }
+            return Darwin.pread(fd, base, byteLen, 0)
+        }
+
+        let now = Int64(Date().timeIntervalSince1970)
+        var current: Int64 = 0
+        if readBytes == byteLen {
+            let lastEpoch = buf[1]
+            if now - lastEpoch <= staleSeconds && buf[0] >= 0 {
+                current = buf[0]
+            }
+        }
+
+        if delta != 0 {
+            current = max(0, current + Int64(delta))
+            buf[0] = current
+            buf[1] = now
+            buf.withUnsafeBytes { rawPtr in
+                if let base = rawPtr.baseAddress {
+                    _ = Darwin.pwrite(fd, base, byteLen, 0)
+                }
+            }
+        }
+        return Int(max(delta > 0 ? 1 : 0, current))
+    }
+}

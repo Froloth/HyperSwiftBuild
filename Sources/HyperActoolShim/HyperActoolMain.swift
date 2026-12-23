@@ -147,7 +147,7 @@ struct HyperActoolMain {
 
         let client = HyperGRPCClient(endpoint: .unixSocket(socketPath))
 
-        // 1. Check Action Cache (KeyValueDB)
+        // 1. Check Action Cache (KeyValueDB — v2 schema ensures rewritten dependency-info & templated input paths)
         let kvGetRaw = try await client.unaryCall(
             path: HyperGRPCPath.kvGetValue,
             requestProtobuf: KVGetValueRequest(key: actionKey).encodeProto()
@@ -155,7 +155,7 @@ struct HyperActoolMain {
         let kvGetResp = try KVGetValueResponse.decodeProto(kvGetRaw)
         if kvGetResp.outcome == .success,
            case .value(let kvVal) = kvGetResp.contents,
-           let manifestData = kvVal.entries["actool_manifest"],
+           let manifestData = kvVal.entries["actool_manifest_v2"],
            let manifest = try? JSONDecoder().decode(ActoolCacheManifest.self, from: manifestData) {
             if try await materializeCachedActool(
                 manifest: manifest,
@@ -166,6 +166,7 @@ struct HyperActoolMain {
                 swiftSymbolsPath: swiftSymbolsPath,
                 objcSymbolsPath: objcSymbolsPath,
                 symbolIndexPath: symbolIndexPath,
+                inputDirs: inputDirs,
                 allInputFiles: allInputFiles
             ) {
                 await client.shutdown()
@@ -173,9 +174,11 @@ struct HyperActoolMain {
             }
         }
 
-        // 2. Cache Miss: run real actool into an isolated staging compile directory so we capture only actool's outputs
+        // 2. Cache Miss: run real actool into an isolated staging compile directory so we capture only actool's outputs,
+        //    and redirect --export-dependency-info so temporary `/private/tmp/hb-actool-...` paths never leak into llbuild!
         let tempRoot = URL(fileURLWithPath: "/private/tmp/hb-actool-\(UUID().uuidString)", isDirectory: true)
         let stagedCompileDir = tempRoot.appendingPathComponent("compile_out", isDirectory: true)
+        let stagedDepInfoURL = tempRoot.appendingPathComponent("actool_dep_info.dat", isDirectory: false)
         try fm.createDirectory(at: stagedCompileDir, withIntermediateDirectories: true)
         defer {
             try? fm.removeItem(at: tempRoot)
@@ -184,6 +187,9 @@ struct HyperActoolMain {
         var rewrittenArgs = args
         if let cIdx = rewrittenArgs.firstIndex(of: "--compile"), cIdx + 1 < rewrittenArgs.count {
             rewrittenArgs[cIdx + 1] = stagedCompileDir.path
+        }
+        if depInfoPath != nil, let dIdx = rewrittenArgs.firstIndex(of: "--export-dependency-info"), dIdx + 1 < rewrittenArgs.count {
+            rewrittenArgs[dIdx + 1] = stagedDepInfoURL.path
         }
 
         let proc = Process()
@@ -201,11 +207,12 @@ struct HyperActoolMain {
 
         let exitCode = proc.terminationStatus
         var stdoutStr = String(decoding: outData, as: UTF8.self)
-        let stderrStr = String(decoding: errData, as: UTF8.self)
+        var stderrStr = String(decoding: errData, as: UTF8.self)
 
-        // Move/clone compiled outputs from stagedCompileDir into real compileDir and fix stdout paths
+        // Move/clone compiled outputs from stagedCompileDir into real compileDir and fix stdout/dep-info paths
         try fm.createDirectory(atPath: compileDir, withIntermediateDirectories: true)
         let producedRelPaths = try listRelativeFiles(in: stagedCompileDir)
+        var realWrittenOutputs: [String] = []
         for rel in producedRelPaths {
             let srcURL = stagedCompileDir.appendingPathComponent(rel)
             let dstURL = URL(fileURLWithPath: compileDir).appendingPathComponent(rel)
@@ -216,10 +223,36 @@ struct HyperActoolMain {
             if Darwin.clonefile(srcURL.path, dstURL.path, 0) != 0 {
                 try fm.copyItem(at: srcURL, to: dstURL)
             }
+            realWrittenOutputs.append(dstURL.path)
         }
-        stdoutStr = stdoutStr.replacingOccurrences(of: stagedCompileDir.path, with: compileDir)
+
+        var depCreated = false
+        if let depInfoPath {
+            let depURL = URL(fileURLWithPath: depInfoPath)
+            try fm.createDirectory(at: depURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: stagedDepInfoURL.path),
+               let rawDep = try? Data(contentsOf: stagedDepInfoURL) {
+                let rewritten = rewriteDependencyInfoData(
+                    rawDep,
+                    stagedPrefix: stagedCompileDir.path,
+                    realPrefix: compileDir
+                )
+                try rewritten.write(to: depURL, options: .atomic)
+                depCreated = true
+            } else if exitCode == 0 {
+                let synth = buildDependencyInfoBinary(inputs: allInputFiles, outputs: realWrittenOutputs)
+                try synth.write(to: depURL, options: .atomic)
+                depCreated = true
+            }
+        }
+
         let altTmpStaged = stagedCompileDir.path.replacingOccurrences(of: "/private/tmp/", with: "/tmp/")
-        stdoutStr = stdoutStr.replacingOccurrences(of: altTmpStaged, with: compileDir)
+        stdoutStr = stdoutStr
+            .replacingOccurrences(of: stagedCompileDir.path, with: compileDir)
+            .replacingOccurrences(of: altTmpStaged, with: compileDir)
+        stderrStr = stderrStr
+            .replacingOccurrences(of: stagedCompileDir.path, with: compileDir)
+            .replacingOccurrences(of: altTmpStaged, with: compileDir)
 
         if !stdoutStr.isEmpty {
             FileHandle.standardOutput.write(Data(stdoutStr.utf8))
@@ -244,16 +277,27 @@ struct HyperActoolMain {
             let symIdxID = try? await saveOptionalFileToCAS(path: symbolIndexPath, client: client)
 
             var template = stdoutStr.replacingOccurrences(of: compileDir, with: "<COMPILE_DIR>")
-            if let p = partialPlistPath { template = template.replacingOccurrences(of: p, with: "<PARTIAL_PLIST>") }
+            var errTemplate = stderrStr.replacingOccurrences(of: compileDir, with: "<COMPILE_DIR>")
+            if let p = partialPlistPath {
+                template = template.replacingOccurrences(of: p, with: "<PARTIAL_PLIST>")
+                errTemplate = errTemplate.replacingOccurrences(of: p, with: "<PARTIAL_PLIST>")
+            }
             if let p = swiftSymbolsPath { template = template.replacingOccurrences(of: p, with: "<SWIFT_SYM>") }
             if let p = objcSymbolsPath { template = template.replacingOccurrences(of: p, with: "<OBJC_SYM>") }
             if let p = symbolIndexPath { template = template.replacingOccurrences(of: p, with: "<SYM_INDEX>") }
-
-            let depCreated = depInfoPath.map { fm.fileExists(atPath: $0) } ?? false
+            for (idx, inp) in inputDirs.enumerated() {
+                template = template.replacingOccurrences(of: inp, with: "<INPUT_DIR_\(idx)>")
+                errTemplate = errTemplate.replacingOccurrences(of: inp, with: "<INPUT_DIR_\(idx)>")
+                let altInp = inp.replacingOccurrences(of: "/private/tmp/", with: "/tmp/")
+                if altInp != inp {
+                    template = template.replacingOccurrences(of: altInp, with: "<INPUT_DIR_\(idx)>")
+                    errTemplate = errTemplate.replacingOccurrences(of: altInp, with: "<INPUT_DIR_\(idx)>")
+                }
+            }
 
             let manifest = ActoolCacheManifest(
                 stdoutTemplate: template,
-                stderrText: stderrStr,
+                stderrText: errTemplate,
                 compiledFiles: compiledCASMap,
                 partialPlistCASID: partialID,
                 swiftSymbolsCASID: swiftSymID,
@@ -264,7 +308,7 @@ struct HyperActoolMain {
             if let encodedManifest = try? JSONEncoder().encode(manifest) {
                 let kvPut = KVPutValueRequest(
                     key: actionKey,
-                    value: KVValue(entries: ["actool_manifest": encodedManifest])
+                    value: KVValue(entries: ["actool_manifest_v2": encodedManifest])
                 )
                 _ = try? await client.unaryCall(path: HyperGRPCPath.kvPutValue, requestProtobuf: kvPut.encodeProto())
             }
@@ -283,6 +327,7 @@ struct HyperActoolMain {
         swiftSymbolsPath: String?,
         objcSymbolsPath: String?,
         symbolIndexPath: String?,
+        inputDirs: [String],
         allInputFiles: [String]
     ) async throws -> Bool {
         let fm = FileManager.default
@@ -292,6 +337,7 @@ struct HyperActoolMain {
         for (rel, casIDBytes) in manifest.compiledFiles {
             let dstURL = URL(fileURLWithPath: compileDir).appendingPathComponent(rel)
             guard try await restoreFileFromCAS(casIDBytes: casIDBytes, destination: dstURL, client: client) else {
+                for p in writtenOutputs { try? fm.removeItem(atPath: p) }
                 return false
             }
             writtenOutputs.append(dstURL.path)
@@ -307,6 +353,7 @@ struct HyperActoolMain {
             if let path = optPath, let idBytes = optCASID {
                 let dstURL = URL(fileURLWithPath: path)
                 guard try await restoreFileFromCAS(casIDBytes: idBytes, destination: dstURL, client: client) else {
+                    for p in writtenOutputs { try? fm.removeItem(atPath: p) }
                     return false
                 }
                 writtenOutputs.append(dstURL.path)
@@ -325,16 +372,24 @@ struct HyperActoolMain {
             let range = NSRange(stdoutStr.startIndex ..< stdoutStr.endIndex, in: stdoutStr)
             stdoutStr = regex.stringByReplacingMatches(in: stdoutStr, range: range, withTemplate: compileDir)
         }
-        if let p = partialPlistPath { stdoutStr = stdoutStr.replacingOccurrences(of: "<PARTIAL_PLIST>", with: p) }
+        var stderrStr = manifest.stderrText.replacingOccurrences(of: "<COMPILE_DIR>", with: compileDir)
+        if let p = partialPlistPath {
+            stdoutStr = stdoutStr.replacingOccurrences(of: "<PARTIAL_PLIST>", with: p)
+            stderrStr = stderrStr.replacingOccurrences(of: "<PARTIAL_PLIST>", with: p)
+        }
         if let p = swiftSymbolsPath { stdoutStr = stdoutStr.replacingOccurrences(of: "<SWIFT_SYM>", with: p) }
         if let p = objcSymbolsPath { stdoutStr = stdoutStr.replacingOccurrences(of: "<OBJC_SYM>", with: p) }
         if let p = symbolIndexPath { stdoutStr = stdoutStr.replacingOccurrences(of: "<SYM_INDEX>", with: p) }
+        for (idx, inp) in inputDirs.enumerated() {
+            stdoutStr = stdoutStr.replacingOccurrences(of: "<INPUT_DIR_\(idx)>", with: inp)
+            stderrStr = stderrStr.replacingOccurrences(of: "<INPUT_DIR_\(idx)>", with: inp)
+        }
 
         if !stdoutStr.isEmpty {
             FileHandle.standardOutput.write(Data(stdoutStr.utf8))
         }
-        if !manifest.stderrText.isEmpty {
-            FileHandle.standardError.write(Data(manifest.stderrText.utf8))
+        if !stderrStr.isEmpty {
+            FileHandle.standardError.write(Data(stderrStr.utf8))
         }
         return true
     }
@@ -386,7 +441,7 @@ struct HyperActoolMain {
 
     private static func computeActionKey(canonicalTokens: [String], inputDirs: [String]) throws -> (Data, [String]) {
         var hasher = SHA256()
-        hasher.update(data: Data("hyperbuild-actool-v1\0".utf8))
+        hasher.update(data: Data("hyperbuild-actool-v2\0".utf8))
 
         if let attrs = try? FileManager.default.attributesOfItem(atPath: realActoolPath) {
             let size = (attrs[.size] as? Int) ?? 0
@@ -449,6 +504,39 @@ struct HyperActoolMain {
         }
         rels.sort()
         return rels
+    }
+
+    /// Rewrites temporary staging directory prefixes inside Xcode/llbuild binary dependency-info blobs.
+    private static func rewriteDependencyInfoData(_ raw: Data, stagedPrefix: String, realPrefix: String) -> Data {
+        let altStaged = stagedPrefix.replacingOccurrences(of: "/private/tmp/", with: "/tmp/")
+        var out = Data()
+        out.reserveCapacity(raw.count)
+        var i = 0
+        let bytes = Array(raw)
+        while i < bytes.count {
+            let tag = bytes[i]
+            out.append(tag)
+            i += 1
+            var end = i
+            while end < bytes.count && bytes[end] != 0 {
+                end += 1
+            }
+            if var str = String(bytes: bytes[i ..< end], encoding: .utf8) {
+                str = str
+                    .replacingOccurrences(of: stagedPrefix, with: realPrefix)
+                    .replacingOccurrences(of: altStaged, with: realPrefix)
+                out.append(contentsOf: str.utf8)
+            } else {
+                out.append(contentsOf: bytes[i ..< end])
+            }
+            if end < bytes.count {
+                out.append(0)
+                i = end + 1
+            } else {
+                i = end
+            }
+        }
+        return out
     }
 
     /// Encodes Xcode/llbuild binary dependency-info format (`0x00` version, `0x10` inputs, `0x40` outputs).

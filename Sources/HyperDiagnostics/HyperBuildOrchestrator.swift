@@ -97,7 +97,7 @@ private func maxStorageGBArgSanitized(_ v: String?) -> String? { v }
 /// transparent `xcodebuild` PATH shims, and `hyperbuild mcp` agent tools.
 public enum HyperBuildOrchestrator {
     /// Complete set of `xcodebuild` metadata/export query flags that must immediately bypass compilation wrappers
-    /// so external tools (SweetPad, `xcodebuild.nvim`, Fastlane, Tuist, xkode, SourceKit) parse native output verbatim.
+    /// so external tools (SweetPad, `xcodebuild.nvim`, Fastlane, Tuist, xcbeautify, SourceKit) parse native output verbatim.
     public static let passthroughOnlyFlags: Set<String> = [
         "-exportArchive",
         "-exportNotarizedApp",
@@ -527,8 +527,6 @@ public enum HyperBuildOrchestrator {
         SDK_EXPLICIT_MODULES_OUTPUT_PATH = \(sdkExpDir.path)
         SDK_STAT_CACHE_DIR = \(statDir.path)
         SWIFT_USE_PARALLEL_WHOLE_MODULE_OPTIMIZATION = YES
-        SWIFT_USE_PARALLEL_WMO_TARGETS = YES
-        SWIFT_EAGER_MODULE_EMISSION_IN_WMO = YES
         SWIFT_VALIDATE_CLANG_MODULES_ONCE_PER_BUILD_SESSION = YES
         SWIFT_ENABLE_COMPILE_CACHE = YES
         CLANG_ENABLE_COMPILE_CACHE = YES
@@ -740,11 +738,11 @@ public enum HyperBuildOrchestrator {
         }
         if plan.enableParallelWMO {
             injectedSettings.append("SWIFT_USE_PARALLEL_WHOLE_MODULE_OPTIMIZATION=YES")
-            injectedSettings.append("SWIFT_USE_PARALLEL_WMO_TARGETS=YES")
         }
-        if plan.eagerModuleEmissionInWMO {
-            injectedSettings.append("SWIFT_EAGER_MODULE_EMISSION_IN_WMO=YES")
-        }
+        // Note: Do NOT inject SWIFT_USE_PARALLEL_WMO_TARGETS or SWIFT_EAGER_MODULE_EMISSION_IN_WMO alongside
+        // SWIFT_ENABLE_EXPLICIT_MODULES=YES: SWBBuildService already pipelines SwiftEmitModule separately in
+        // explicit-module mode, whereas those legacy WMO target flags drop inter-target SwiftEmitModule barriers
+        // and cause downstream umbrella targets to scan before upstream .swiftmodule artifacts exist.
         if plan.validateClangModulesOnce {
             injectedSettings.append("SWIFT_VALIDATE_CLANG_MODULES_ONCE_PER_BUILD_SESSION=YES")
         }
@@ -768,14 +766,11 @@ public enum HyperBuildOrchestrator {
             injectedSettings.append("LM_SKIP_METADATA_EXTRACTION=YES")
         }
         if plan.persistDerivedCaches {
-            let persistentModuleCacheDir = l1HomeURL.appendingPathComponent("clang-module-cache.noindex", isDirectory: true)
-            try? FileManager.default.createDirectory(at: persistentModuleCacheDir, withIntermediateDirectories: true)
             injectedSettings.append(contentsOf: [
                 "COMPILATION_CACHE_CAS_PATH=\(persistentPluginCASDir.path)",
                 "COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES",
                 "SDK_EXPLICIT_MODULES_OUTPUT_PATH=\(persistentSDKExplicitDir.path)",
-                "SDK_STAT_CACHE_DIR=\(persistentStatCacheRootDir.path)",
-                "MODULE_CACHE_DIR=\(persistentModuleCacheDir.path)"
+                "SDK_STAT_CACHE_DIR=\(persistentStatCacheRootDir.path)"
             ])
         }
         if options.forceExplicitClang {
@@ -825,8 +820,7 @@ public enum HyperBuildOrchestrator {
         var extraPrefixMappings: [String] = [
             "$(OBJROOT)=/^objroot",
             "$(SYMROOT)=/^symroot",
-            "$(DERIVED_DATA_DIR)=/^dd",
-            "$(MODULE_CACHE_DIR)=/^modcache"
+            "$(DERIVED_DATA_DIR)=/^dd"
         ]
         if let ddRoot = extractOptionValue("-derivedDataPath", in: normalizedXcodeArgs) {
             let resolvedDD = URL(fileURLWithPath: ddRoot).resolvingSymlinksInPath().path

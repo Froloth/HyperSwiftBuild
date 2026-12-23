@@ -107,7 +107,7 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
         enableParallelWMO: Bool,
         eagerModuleEmissionInWMO: Bool = true,
         validateClangModulesOnce: Bool = true,
-        fuseBuildPhases: Bool = true,
+        fuseBuildPhases: Bool = false,
         fastColdVerification: Bool = false,
         eagerLinking: Bool = false,
         skipLinkerDeduplication: Bool = false,
@@ -147,12 +147,10 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
         fastColdVerification = true
         eagerModuleEmissionInWMO = true
         validateClangModulesOnce = true
-        fuseBuildPhases = true
         eagerLinking = true
         skipLinkerDeduplication = true
         skipDsymGeneration = true
         skipAppIntentsMetadata = true
-        fuseBuildScriptPhases = true
     }
 
     public static func make(
@@ -175,7 +173,7 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
                 enableParallelWMO: true,
                 eagerModuleEmissionInWMO: true,
                 validateClangModulesOnce: true,
-                fuseBuildPhases: true,
+                fuseBuildPhases: false,
                 adaptiveWMOThreads: cfgAdaptive,
                 distributedCompile: cfgDist,
                 enableActoolCache: actool,
@@ -196,7 +194,7 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
                 enableParallelWMO: true,
                 eagerModuleEmissionInWMO: true,
                 validateClangModulesOnce: true,
-                fuseBuildPhases: true,
+                fuseBuildPhases: false,
                 adaptiveWMOThreads: cfgAdaptive,
                 distributedCompile: cfgDist,
                 enableActoolCache: actool,
@@ -216,7 +214,7 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
                 enableParallelWMO: true,
                 eagerModuleEmissionInWMO: true,
                 validateClangModulesOnce: true,
-                fuseBuildPhases: true,
+                fuseBuildPhases: false,
                 adaptiveWMOThreads: cfgAdaptive,
                 distributedCompile: cfgDist,
                 enableActoolCache: actool,
@@ -226,7 +224,7 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
             )
 
         case .agent:
-            // Preserve incremental speed on single-target edits while accelerating linker & module validation
+            // Preserve incremental speed and static-framework linker deduplication safety while accelerating module validation
             return ProfileSettingsPlan(
                 resolvedProfile: .agent,
                 disableIndexStore: !(config?.agentKeepIndexStore ?? false),
@@ -234,8 +232,8 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
                 enableParallelWMO: true,
                 eagerModuleEmissionInWMO: true,
                 validateClangModulesOnce: true,
-                fuseBuildPhases: true,
-                skipLinkerDeduplication: true,
+                fuseBuildPhases: false,
+                skipLinkerDeduplication: false,
                 adaptiveWMOThreads: cfgAdaptive,
                 distributedCompile: cfgDist,
                 enableActoolCache: actool,

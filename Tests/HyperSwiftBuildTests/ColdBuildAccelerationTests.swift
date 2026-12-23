@@ -329,4 +329,250 @@ struct ColdBuildAccelerationTests {
         await localServer.shutdown()
         await workerServer.shutdown()
     }
+
+    @Test("Diagnostics collector captures path-only ibtool/actool errors and keeps safe legacy phase/linker defaults")
+    func diagnosticsLineLessErrorsAndProfileSafetyDefaults() {
+        let collector = HyperDiagnosticsCollector(workspaceRoot: "/Users/dev/AppWorkspace")
+        let rawLog = """
+        LinkStoryboards (in target 'WatchApp' from project 'App')
+        /Users/dev/DerivedData/Build/WatchApp.build/Base.lproj/Interface.storyboardc: error: The file “Interface.strings” couldn’t be opened because there is no such file.
+        /Users/dev/AppWorkspace/WatchApp/Base.lproj/Interface.storyboard:global: warning: WatchKit storyboards are deprecated in watchOS 7.0 and later.
+        Command Libtool failed with a nonzero exit code
+        """
+        for line in rawLog.split(separator: "\n", omittingEmptySubsequences: false) {
+            collector.consumeLine(String(line))
+        }
+        let report = collector.finalizeReport(
+            exitCode: 65,
+            action: "build",
+            projectLabel: "AppWorkspace",
+            profile: .agent,
+            assignedJobs: 10,
+            durationSeconds: 12.4
+        )
+        #expect(report.succeeded == false)
+        #expect(report.errors.count == 2)
+        // Root-cause file error must rank #1 ahead of cascading `Command Libtool failed`
+        #expect(report.errors[0].message.contains("Interface.strings"))
+        #expect(report.errors[0].target == "WatchApp")
+        #expect(report.warnings.count == 1)
+
+        let summary = HyperDiagnosticsRenderer.renderAgentSummary(report: report)
+        #expect(summary.contains("ERRORS (2 unique):"))
+        #expect(summary.contains("Interface.strings"))
+
+        // Verify legacy Run-Script & static-framework linker safety defaults
+        for prof in [BuildProfile.ci, .ide, .agent, .preview, .fast] {
+            let plan = ProfileSettingsPlan.make(for: prof)
+            #expect(plan.fuseBuildPhases == false)
+            #expect(plan.fuseBuildScriptPhases == false)
+        }
+        #expect(ProfileSettingsPlan.make(for: .agent).skipLinkerDeduplication == false)
+    }
+
+    @Test("hyperbuild-ibtool relocates StringsFiles.plist across deleted checkouts and passes real ibtool --link + clean dep-info")
+    func ibtoolCompanionStringsRelocationAndActoolDepInfoHygiene() async throws {
+        let realIbtool = "/Applications/Xcode.app/Contents/Developer/usr/bin/ibtool"
+        let realActool = "/Applications/Xcode.app/Contents/Developer/usr/bin/actool"
+        guard FileManager.default.isExecutableFile(atPath: realIbtool),
+              FileManager.default.isExecutableFile(atPath: realActool) else {
+            return
+        }
+
+        // Locate built sibling shim binaries in the active SwiftPM build directory
+        let testBundleDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let candidateBinDirs = [
+            testBundleDir.appendingPathComponent(".build/debug"),
+            testBundleDir.appendingPathComponent(".build/arm64-apple-macosx/debug"),
+            testBundleDir.appendingPathComponent(".build/release")
+        ]
+        guard let binDir = candidateBinDirs.first(where: {
+            FileManager.default.isExecutableFile(atPath: $0.appendingPathComponent("hyperbuild-ibtool").path) &&
+            FileManager.default.isExecutableFile(atPath: $0.appendingPathComponent("hyperbuild-actool").path)
+        }) else {
+            Issue.record("Expected hyperbuild-ibtool and hyperbuild-actool binaries in .build/")
+            return
+        }
+        let ibtoolShim = binDir.appendingPathComponent("hyperbuild-ibtool").path
+        let actoolShim = binDir.appendingPathComponent("hyperbuild-actool").path
+
+        let fm = FileManager.default
+        let shortID = String(UUID().uuidString.prefix(8))
+        let tempRoot = URL(fileURLWithPath: "/private/tmp/hb-res-e2e-\(shortID)", isDirectory: true)
+        try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let sockPath = tempRoot.appendingPathComponent("cas.sock").path
+        let server = try await HyperCASServer(config: HyperCASServerConfig(
+            unixSocketPath: sockPath,
+            storageDirectory: tempRoot.appendingPathComponent("store", isDirectory: true)
+        ))
+        try await server.start()
+
+        let minimalWatchStoryboardXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <document type="com.apple.InterfaceBuilder.WatchKit.Storyboard" version="3.0" toolsVersion="25098" targetRuntime="watchKit" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" colorMatched="YES">
+            <device id="watch38"/>
+            <dependencies>
+                <plugIn identifier="com.apple.InterfaceBuilder.IBWatchKitPlugin" version="25017"/>
+            </dependencies>
+            <scenes>
+                <scene sceneID="AEw-b0-oYE">
+                    <objects>
+                        <notificationController id="YCC-NB-fut">
+                            <items>
+                                <label text="Status" numberOfLines="0" id="XkS-y5-khE"/>
+                            </items>
+                            <notificationCategory key="notificationCategory" identifier="generic-probe" id="JfB-70-Muf"/>
+                            <connections>
+                                <outlet property="notificationAlertLabel" destination="XkS-y5-khE" id="dma-qD-mCm"/>
+                            </connections>
+                        </notificationController>
+                    </objects>
+                </scene>
+            </scenes>
+        </document>
+        """
+
+        func populateWorkspace(_ ws: URL) throws -> (sb: URL, en: URL, ko: URL) {
+            let base = ws.appendingPathComponent("Base.lproj", isDirectory: true)
+            let enDir = ws.appendingPathComponent("en.lproj", isDirectory: true)
+            let koDir = ws.appendingPathComponent("ko.lproj", isDirectory: true)
+            for d in [base, enDir, koDir] {
+                try fm.createDirectory(at: d, withIntermediateDirectories: true)
+            }
+            let sb = base.appendingPathComponent("Interface.storyboard")
+            let en = enDir.appendingPathComponent("Interface.strings")
+            let ko = koDir.appendingPathComponent("Interface.strings")
+            try minimalWatchStoryboardXML.write(to: sb, atomically: true, encoding: .utf8)
+            try "\"XkS-y5-khE.text\" = \"Ready\";\n".write(to: en, atomically: true, encoding: .utf8)
+            try "\"XkS-y5-khE.text\" = \"준비됨\";\n".write(to: ko, atomically: true, encoding: .utf8)
+            return (sb, en, ko)
+        }
+
+        func runTool(_ execPath: String, args: [String]) throws -> (code: Int32, stderr: String) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: execPath)
+            p.arguments = args
+            var env = ProcessInfo.processInfo.environment
+            env["HYPERBUILD_CAS_SOCKET"] = sockPath
+            p.environment = env
+            p.standardOutput = FileHandle.nullDevice
+            let errPipe = Pipe()
+            p.standardError = errPipe
+            try p.run()
+            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            return (p.terminationStatus, String(decoding: errData, as: UTF8.self))
+        }
+
+        // 1. Checkout A: Cold compile WatchKit storyboard with --companion-strings-file (produces StringsFiles.plist!)
+        let wsA = tempRoot.appendingPathComponent("ws-ephemeral-A", isDirectory: true)
+        let outA = tempRoot.appendingPathComponent("out-A/Base.lproj", isDirectory: true)
+        let plistA = outA.appendingPathComponent("Interface-SBPartialInfo.plist")
+        try fm.createDirectory(at: outA, withIntermediateDirectories: true)
+        let filesA = try populateWorkspace(wsA)
+
+        let resA = try runTool(ibtoolShim, args: [
+            "--errors", "--warnings", "--notices",
+            "--companion-strings-file", "en:\(filesA.en.path)",
+            "--companion-strings-file", "ko:\(filesA.ko.path)",
+            "--module", "WatchSample",
+            "--output-partial-info-plist", plistA.path,
+            "--target-device", "watch",
+            "--minimum-deployment-target", "10.0",
+            "--output-format", "human-readable-text",
+            filesA.sb.path,
+            "--compilation-directory", outA.path
+        ])
+        #expect(resA.code == 0, "Cold ibtool failed: \(resA.stderr)")
+
+        // 2. COMPLETELY DELETE Checkout A (exact reproduction of deleted temporary checkout!)
+        try fm.removeItem(at: wsA)
+        #expect(!fm.fileExists(atPath: wsA.path))
+
+        // 3. Checkout B: Cache Hit must relocate StringsFiles.plist to Checkout B and pass real `ibtool --link`!
+        let wsB = tempRoot.appendingPathComponent("ws-live-B", isDirectory: true)
+        let outB = tempRoot.appendingPathComponent("out-B/Base.lproj", isDirectory: true)
+        let plistB = outB.appendingPathComponent("Interface-SBPartialInfo.plist")
+        let linkedAppDir = tempRoot.appendingPathComponent("WatchSample.app", isDirectory: true)
+        try fm.createDirectory(at: outB, withIntermediateDirectories: true)
+        try fm.createDirectory(at: linkedAppDir, withIntermediateDirectories: true)
+        let filesB = try populateWorkspace(wsB)
+
+        let statsBeforeHit = try await HyperBuildOrchestrator.fetchStats(endpoint: .unixSocket(sockPath))
+        let resB = try runTool(ibtoolShim, args: [
+            "--errors", "--warnings", "--notices",
+            "--companion-strings-file", "en:\(filesB.en.path)",
+            "--companion-strings-file", "ko:\(filesB.ko.path)",
+            "--module", "WatchSample",
+            "--output-partial-info-plist", plistB.path,
+            "--target-device", "watch",
+            "--minimum-deployment-target", "10.0",
+            "--output-format", "human-readable-text",
+            filesB.sb.path,
+            "--compilation-directory", outB.path
+        ])
+        #expect(resB.code == 0, "Cached ibtool failed: \(resB.stderr)")
+        let statsAfterHit = try await HyperBuildOrchestrator.fetchStats(endpoint: .unixSocket(sockPath))
+        #expect(statsAfterHit.kvHits > statsBeforeHit.kvHits)
+
+        let storyboardcB = outB.appendingPathComponent("Interface.storyboardc", isDirectory: true)
+        let stringsPlistURL = storyboardcB.appendingPathComponent("StringsFiles.plist")
+        #expect(fm.fileExists(atPath: stringsPlistURL.path))
+        let plistData = try Data(contentsOf: stringsPlistURL)
+        let plistDict = try PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: String]
+        #expect(plistDict?["en"] == filesB.en.path)
+        #expect(plistDict?["ko"] == filesB.ko.path)
+
+        // Execute real Apple `ibtool --link` (LinkStoryboards) — previously crashed with "Interface.strings couldn't be opened"!
+        let linkRes = try runTool(realIbtool, args: [
+            "--errors", "--warnings", "--notices",
+            "--module", "WatchSample",
+            "--target-device", "watch",
+            "--minimum-deployment-target", "10.0",
+            "--output-format", "human-readable-text",
+            "--link", linkedAppDir.path,
+            storyboardcB.path
+        ])
+        #expect(linkRes.code == 0, "ibtool --link failed: \(linkRes.stderr)")
+        #expect(fm.fileExists(atPath: linkedAppDir.appendingPathComponent("Base.lproj/Interface-notification.plist").path))
+        #expect(fm.fileExists(atPath: linkedAppDir.appendingPathComponent("en.lproj/Interface-notification.strings").path))
+        #expect(fm.fileExists(atPath: linkedAppDir.appendingPathComponent("ko.lproj/Interface-notification.strings").path))
+
+        // 4. Verify hyperbuild-actool never leaks `/tmp/hb-actool-` into `--export-dependency-info`
+        let xcassetsDir = tempRoot.appendingPathComponent("Sample.xcassets", isDirectory: true)
+        let colorDir = xcassetsDir.appendingPathComponent("AccentColor.colorset", isDirectory: true)
+        try fm.createDirectory(at: colorDir, withIntermediateDirectories: true)
+        try "{\"info\":{\"author\":\"xcode\",\"version\":1}}".write(
+            to: xcassetsDir.appendingPathComponent("Contents.json"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "{\"colors\":[{\"idiom\":\"universal\",\"color\":{\"color-space\":\"srgb\",\"components\":{\"red\":\"0.1\",\"green\":\"0.4\",\"blue\":\"0.8\",\"alpha\":\"1.0\"}}}],\"info\":{\"author\":\"xcode\",\"version\":1}}".write(
+            to: colorDir.appendingPathComponent("Contents.json"),
+            atomically: true,
+            encoding: .utf8
+        )
+        let actoolOut = tempRoot.appendingPathComponent("actool-out", isDirectory: true)
+        let actoolDep = tempRoot.appendingPathComponent("assetcatalog_dependencies_thinned")
+        let actoolPlist = tempRoot.appendingPathComponent("assetcatalog_generated_info.plist")
+        let acRes = try runTool(actoolShim, args: [
+            xcassetsDir.path,
+            "--compile", actoolOut.path,
+            "--platform", "iphonesimulator",
+            "--minimum-deployment-target", "17.0",
+            "--target-device", "iphone",
+            "--export-dependency-info", actoolDep.path,
+            "--output-partial-info-plist", actoolPlist.path
+        ])
+        #expect(acRes.code == 0, "actool failed: \(acRes.stderr)")
+        let acDepBytes = try Data(contentsOf: actoolDep)
+        #expect(acDepBytes.range(of: Data("hb-actool-".utf8)) == nil)
+
+        await server.shutdown()
+    }
 }

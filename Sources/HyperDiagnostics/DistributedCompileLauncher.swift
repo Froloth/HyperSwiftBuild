@@ -78,10 +78,10 @@ public enum DistributedCompileLauncher {
     // MARK: - Adaptive WMO Thread Injection
 
     public static func isWholeModuleSwiftInvocation(_ args: [String]) -> Bool {
-        args.contains("-whole-module-optimization") ||
-        args.contains("-wmo") ||
-        args.contains("-O") ||
-        args.contains("-Osize")
+        guard !args.contains("-frontend"), !args.contains("-scan-dependencies") else {
+            return false
+        }
+        return args.contains("-whole-module-optimization") || args.contains("-wmo")
     }
 
     public static func injectAdaptiveSwiftThreads(args: [String], recommendedThreads: Int) -> [String] {

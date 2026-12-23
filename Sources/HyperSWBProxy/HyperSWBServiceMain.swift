@@ -54,13 +54,14 @@ struct HyperSWBServiceMain {
             )
 
             let ideConfigURL = HyperPaths.ideXCConfigURL
-            if !FileManager.default.fileExists(atPath: ideConfigURL.path) {
+            let desiredContent = HyperBuildOrchestrator.generateIDEXCConfigContent(
+                socketPath: socketPath,
+                hyperbuildBinaryPath: hyperbuildBin
+            )
+            let existingContent = try? String(contentsOf: ideConfigURL, encoding: .utf8)
+            if existingContent != desiredContent {
                 try? FileManager.default.createDirectory(at: HyperPaths.xcodeDirectory, withIntermediateDirectories: true)
-                let content = HyperBuildOrchestrator.generateIDEXCConfigContent(
-                    socketPath: socketPath,
-                    hyperbuildBinaryPath: hyperbuildBin
-                )
-                try? content.write(to: ideConfigURL, atomically: true, encoding: .utf8)
+                try? desiredContent.write(to: ideConfigURL, atomically: true, encoding: .utf8)
             }
         }
 

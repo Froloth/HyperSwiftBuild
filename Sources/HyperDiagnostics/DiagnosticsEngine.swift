@@ -168,6 +168,7 @@ public final class HyperDiagnosticsCollector: @unchecked Sendable {
     private var seenKeys: Set<String> = []
     private var errorsList: [BuildDiagnostic] = []
     private var warningsList: [BuildDiagnostic] = []
+    private var recentFailureContextLines: [String] = []
     private var lastWasError: Bool?
     private var passedTests: Int = 0
     private var failedTestsList: [TestCaseOutcome] = []
@@ -285,6 +286,15 @@ public final class HyperDiagnosticsCollector: @unchecked Sendable {
         // 5. Capture compiler source snippet / caret / inline fix-it lines (`  84 | ...` or `     | ^~~~`)
         if Self.isCodeSnippetOrCaretLine(line) {
             attachSnippetToLastDiagnostic(line)
+            return
+        }
+
+        // 6. Retain a compact tail ring-buffer of meaningful lines so non-standard script/tool failures are never blank
+        if !trimmed.hasPrefix("export ") && !trimmed.hasPrefix("cd ") && !trimmed.hasPrefix("note: ") && trimmed != "** BUILD FAILED **" {
+            if recentFailureContextLines.count >= 10 {
+                recentFailureContextLines.removeFirst()
+            }
+            recentFailureContextLines.append(trimmed)
         }
     }
 
@@ -300,6 +310,25 @@ public final class HyperDiagnosticsCollector: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
+        // Sort specific root-cause diagnostics ahead of generic cascading `Command X failed with a nonzero exit code` lines
+        var orderedErrors = errorsList.sorted { a, b in
+            let aGeneric = a.message.hasPrefix("Command ") && a.message.hasSuffix(" failed with a nonzero exit code")
+            let bGeneric = b.message.hasPrefix("Command ") && b.message.hasSuffix(" failed with a nonzero exit code")
+            if aGeneric != bGeneric {
+                return !aGeneric
+            }
+            return false
+        }
+
+        if exitCode != 0 && orderedErrors.isEmpty && failedTestsList.isEmpty && !recentFailureContextLines.isEmpty {
+            let fallbackMsg = recentFailureContextLines.suffix(5).joined(separator: " | ")
+            orderedErrors.append(BuildDiagnostic(
+                severity: .error,
+                target: currentTarget,
+                message: fallbackMsg
+            ))
+        }
+
         let report = BuildExecutionReport(
             succeeded: exitCode == 0,
             exitCode: exitCode,
@@ -309,7 +338,7 @@ public final class HyperDiagnosticsCollector: @unchecked Sendable {
             assignedJobs: assignedJobs,
             durationSeconds: durationSeconds,
             rawLinesProcessed: rawLinesCount,
-            errors: errorsList,
+            errors: orderedErrors,
             warnings: warningsList,
             passedTestsCount: passedTests,
             failedTests: failedTestsList,
@@ -432,9 +461,12 @@ public final class HyperDiagnosticsCollector: @unchecked Sendable {
             }
 
             let parts = prefix.split(separator: ":", omittingEmptySubsequences: false)
-            guard parts.count >= 2 else { continue }
+            let nonFileToolNames: Set<String> = [
+                "xcodebuild", "clang", "clang++", "ld", "swiftc", "swift-frontend",
+                "swift-build", "libtool", "ibtool", "actool", "codesign", "dsymutil", "lipo"
+            ]
 
-            var filePath: String
+            var filePath: String = ""
             var lineNum: Int?
             var colNum: Int?
 
@@ -444,14 +476,21 @@ public final class HyperDiagnosticsCollector: @unchecked Sendable {
                 filePath = parts.dropLast(2).joined(separator: ":")
                 lineNum = l
                 colNum = c
-            } else if let l = Int(parts[parts.count - 1]) {
+            } else if parts.count >= 2, let l = Int(parts[parts.count - 1]) {
                 filePath = parts.dropLast(1).joined(separator: ":")
                 lineNum = l
+            } else if parts.count >= 2 && parts[parts.count - 1] == "global" {
+                // Interface Builder storyboard/xib global diagnostic: `/path/to/Foo.storyboard:global: warning: ...`
+                filePath = parts.dropLast(1).joined(separator: ":")
+            } else if (prefix.contains("/") || prefix.contains(".")) && !nonFileToolNames.contains(prefix.lowercased()) {
+                // Tool diagnostic anchored to a file/bundle path without line numbers:
+                // e.g. `/path/to/Interface.storyboardc: error: The file “Interface.strings” couldn’t be opened...`
+                filePath = prefix
             } else {
                 continue
             }
 
-            if filePath.isEmpty || filePath == "xcodebuild" || filePath == "clang" || filePath == "ld" || filePath == "swiftc" {
+            if filePath.isEmpty || nonFileToolNames.contains(filePath.lowercased()) {
                 continue
             }
 
@@ -479,23 +518,34 @@ public final class HyperDiagnosticsCollector: @unchecked Sendable {
             "xcodebuild: error: ",
             "ld: error: ",
             "clang: error: ",
+            "clang++: error: ",
+            "swiftc: error: ",
+            "swift-frontend: error: ",
             "swift-build: error: ",
+            "libtool: error: ",
+            "ibtool: error: ",
+            "actool: error: ",
+            "codesign: error: ",
+            "dsymutil: error: ",
+            "lipo: error: ",
             "error: "
         ]
         for p in prefixes {
             if trimmed.hasPrefix(p) {
                 let msg = String(trimmed.dropFirst(p.count)).trimmingCharacters(in: .whitespaces)
-                // Ignore generic xcodebuild footer noise when real compiler errors were already captured
-                if msg.hasPrefix("Build input file cannot be found") || !msg.hasPrefix("buildStopped") {
-                    return BuildDiagnostic(
-                        severity: .error,
-                        target: defaultTarget,
-                        message: msg
-                    )
+                // Ignore generic xcodebuild cascading cancellation noise
+                if msg.hasPrefix("buildStopped") {
+                    return nil
                 }
+                return BuildDiagnostic(
+                    severity: .error,
+                    target: defaultTarget,
+                    message: msg
+                )
             }
         }
-        if trimmed.hasPrefix("Undefined symbols for architecture ") {
+        if trimmed.hasPrefix("Undefined symbols for architecture ") ||
+           (trimmed.hasPrefix("Command ") && trimmed.hasSuffix(" failed with a nonzero exit code")) {
             return BuildDiagnostic(severity: .error, target: defaultTarget, message: trimmed)
         }
         return nil
@@ -683,7 +733,7 @@ public enum HyperDiagnosticsRenderer {
         }
 
         if !report.warnings.isEmpty {
-            if report.succeeded {
+            if report.succeeded || report.errors.isEmpty {
                 lines.append("WARNINGS (\(report.warnings.count) unique):")
                 for (idx, warn) in report.warnings.prefix(maxWarnings).enumerated() {
                     lines.append("\(idx + 1). \(formatLocation(warn)): warning: \(warn.message)")

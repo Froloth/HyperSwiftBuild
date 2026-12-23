@@ -4,99 +4,232 @@
 
 # HyperSwiftBuild
 
-### 프로젝트 수정 0줄로 15분 05초 걸리던 대규모 Xcode 클린 Archive를 3분 54초(-74.1%)로 단축하고, 단일 Mac당 동시 CI 처리량을 4.86배로 끌어올리세요.
+### 프로젝트 파일 수정 0줄. 15분 05초 걸리던 Xcode 클린 아카이브를 3분 54초(-74.1%)로 줄이고, Mac 1대에서 4.86배 많은 CI 빌드를 돌리세요.
 
-Xcode 내장 **LLVM Content-Addressable Storage (`libToolchainCASPlugin.dylib`)**, **APFS 제로카피 `clonefile(2)`**, 그리고 **`swift-distributed-actors`** Singleflight 분산 액터 오케스트레이션 위에 구축된 순수 Swift 6 차세대 빌드 가속 엔진입니다.
+평소 쓰던 `xcodebuild` 명령어 앞에 `hyperbuild build --` 만 붙이면 됩니다.<br>
+`DerivedData`를 지워도 살아남는 외부 금고, 8분짜리 외길 탐색 정체를 없애는 병렬 그래프, 이미지·스토리보드 통합 캐싱, 그리고 팀원 간 100% 캐시 공유를 하나로 묶었습니다.
 
 [English](README.md) · **한국어**
 
 [![Latest release](https://img.shields.io/github/v/release/Froloth/HyperSwiftBuild?style=flat-square&label=release&color=FF5A26)](https://github.com/Froloth/HyperSwiftBuild/releases/latest)
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-1A1D24?style=flat-square&logo=apple)](#설치-방법)
-[![Xcode 26+](https://img.shields.io/badge/Xcode-26%2B%20%7C%2027-1A1D24?style=flat-square&logo=xcode)](#아키텍처)
+[![Xcode 26+](https://img.shields.io/badge/Xcode-26%2B%20%7C%2027-1A1D24?style=flat-square&logo=xcode)](#어떻게-15분짜리-클린-빌드가-3분-54초가-되나요)
 [![Swift 6](https://img.shields.io/badge/Swift-6.1%2B-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-D9381E?style=flat-square)](LICENSE)
 
-**[공식 웹사이트](https://froloth.github.io/HyperSwiftBuild/)** · **[실측 벤치마크](#검증된-클린-빌드-실측-벤치마크)** · **[설치 방법](#설치-방법)** · **[원격 Hub 및 CI 연동](#별도-네트워크-원격-ci-runner-및-로컬-개발자-연동)** · **[아키텍처](#아키텍처)** · **[릴리스 다운로드](https://github.com/Froloth/HyperSwiftBuild/releases)**
+**[공식 웹사이트](https://froloth.github.io/HyperSwiftBuild/)** · **[그림으로 보는 작동 원리](#어떻게-15분짜리-클린-빌드가-3분-54초가-되나요)** · **[사내 위키 핸드북](wiki/Home.ko.md)** · **[인터랙티브 구조도](https://froloth.github.io/HyperSwiftBuild/interactive-architecture.html)** · **[실측 벤치마크](#검증된-클린-빌드-실측-벤치마크)** · **[설치 방법](#설치-방법)**
 
 <br>
 
-<img src="docs/assets/benchmark-hero.svg" width="900" alt="HyperSwiftBuild 클린 아카이브 실측 차트: 334개 타겟 대규모 iOS Release Archive 순정 904.83초(15분 05초) 대비 234.47초(3분 54초, -74.1%, 3.86배 가속)">
+<img src="docs/assets/benchmark-hero.svg" width="920" alt="HyperSwiftBuild 클린 아카이브 실측 차트: 334개 타겟 대규모 iOS Release Archive 순정 904.83초(15분 05초) 대비 234.47초(3분 54초, -74.1%, 3.86배 가속)">
 
 </div>
 
 <br>
 
-## 왜 HyperSwiftBuild인가?
+## 왜 만들었나요?
 
-대규모 iOS/macOS 프로젝트를 운영하는 팀은 늘 가혹한 양자택일에 놓여 있었습니다. 매번 3-15분씩 걸리는 `xcodebuild` 클린 빌드와 Unified Memory 스와핑으로 신음하는 고비용 Mac CI 팜을 감수하거나, 수개월에서 1년 이상을 투입해 `.xcodeproj`, Tuist, CocoaPods, 에셋 카탈로그 파이프라인을 Bazel로 전면 재작성하는 길이었습니다.
+큰 iOS/macOS 앱을 만드는 팀이라면 늘 비슷한 고민에 부딪힙니다. 브랜치를 바꾸거나 CI가 깨끗한 빌드를 돌릴 때마다 `DerivedData`를 날리고 10~15분씩 팬 돌아가는 소리만 듣거나, 아니면 몇 달씩 걸려 멀쩡한 `.xcodeproj`, Tuist, CocoaPods, 에셋 파이프라인을 통째로 Bazel로 뜯어고쳐야 했죠.
 
-**HyperSwiftBuild는 제3의 해법을 제시합니다.** 최신 Xcode 툴체인 내부의 `swift-driver`, `clang`, 그리고 `libToolchainCASPlugin.dylib`가 사용하는 서브파일 단위의 **LLVM CAS gRPC 프로토콜**을 순수 Swift 6로 구현하고, 머신/경로 독립적 Prefix Mapping 정규화, 단일 스레드 병목인 `actool`(`Assets.car`) 분산 CAS 캐싱(`ASSETCATALOG_EXEC`), `swift-distributed-actors` 기반 동시 중복 컴파일 원천 차단(Singleflight), 그리고 호스트 전역 CPU/메모리/발열 거버너를 하나로 통합했습니다.
+**그 중간에 바로 쓸 수 있는 현실적인 길이 필요했습니다.**
+최신 Xcode 안에는 사실 컴파일 조각을 주고받을 수 있는 표준 통로(`libToolchainCASPlugin.dylib`)와 리소스 컴파일 후킹 지점(`ASSETCATALOG_EXEC`, `IBC_EXEC`)이 이미 들어 있습니다. 문제는 이 기능만 덩그러니 켜서는 기대만큼 빨라지지 않는다는 점이었습니다.
 
-**`BUILD` 파일 작성도, `.xcodeproj` 수정도 필요 없습니다. 기존 `xcodebuild` 명령 앞에 `hyperbuild build --` 만 붙이면 즉시 작동합니다.**
+HyperSwiftBuild는 **Xcode 프로젝트 설정은 한 줄도 건드리지 않고**, 바깥에서 숨은 병목 6가지를 한꺼번에 정리해 줍니다.
+
+| 비교 항목 | 순정 `xcodebuild` | 기존 `DerivedData` / `ccache` | Bazel 전면 전환 | **HyperSwiftBuild** |
+| --- | :---: | :---: | :---: | :---: |
+| 기존 `.xcodeproj` / Tuist / SwiftPM 그대로 사용 | **✓** | **✓** | - (수개월 재작성) | **✓** (수정 0줄) |
+| Swift + Clang 서브파일 캐시 공유 (로컬 + 원격 허브) | 로컬만 | Clang 위주 | ✓ | **✓** |
+| 컴퓨터·폴더 경로가 달라도 100% 적중 (`/tmp` 심볼릭 링크 해결) | 수동 설정 | 자주 깨짐 | ✓ | **✓** (자동 경로 세탁) |
+| 아이콘·이미지(`Assets.car`) & 스토리보드/XIB 캐싱 | - | - | 별도 규칙 작성 | **✓** (`82.5초 → 1.1초`) |
+| 파일 복사 없는 APFS 0바이트 포인터 복원 (`clonefile`) | - | - | - | **✓** (`2.33 ms`) |
+| 여러 CI 서버의 동시 중복 컴파일 방지 (Singleflight) | - | - | RBE 스케줄러 | **✓** (`ActionCoordinator`) |
+| 함수 안쪽만 고쳤을 때 재빌드 도미노 차단 판별기 | - | - | - | **✓** (`7 ms` 스캔) |
+| Mac 1대 다중 빌드 시 메모리 스왑 방지 (`-jobs` 자동 배분) | - (스왑 폭발) | - | 수동 플래그 | **✓** (`4.86배` 처리량) |
+| SSD 용량 자동 청소(LRU GC) + NAS 영구 보관 + 읽기/쓰기 키 분리 | - | - | 별도 서버 구축 | **✓** |
+
+---
+
+## 어떻게 15분짜리 클린 빌드가 3분 54초가 되나요?
+
+처음에는 저희도 *"그냥 Xcode 컴파일 캐시 옵션만 켜면 끝나는 거 아닐까?"* 하고 실험해 봤습니다.
+334개 타겟짜리 앱에서 돌려보니 **15분 05초가 11분 31초로 줄어드는 데 그쳤습니다.** 생각보다 별로 안 빨라진 거죠.
+
+이유는 간단했습니다. **Xcode 빌드 시간은 양파 껍질처럼 여러 겹의 병목이 겹쳐 있어서**, 코드 컴파일을 98% 줄이는 순간 뒤에 숨어 있던 외길 작업들이 새로운 시간 도둑으로 떠오르기 때문입니다.
+
+<p align="center">
+  <img src="docs/assets/illustrations/pipeline-before-after.jpg" width="920" alt="좁은 외길에서 막혀 과열되던 빌드 작업들이 중앙 금고를 거쳐 다차선으로 매끄럽게 조립되는 개념 일러스트">
+</p>
+
+<p align="center">
+  <img src="docs/assets/diagrams/01-onion-bottlenecks-ko.svg" width="940" alt="순정 15분 05초 vs 단순 캐시 11분 31초 vs HyperSwiftBuild 3분 54초 비교 도식">
+</p>
+
+`hyperbuild build --`를 실행하는 순간 아래 6가지 일이 차례대로 일어납니다.
+
+```mermaid
+flowchart LR
+    A["빌드 시작<br/>hyperbuild build --"] --> B["1. 경로 세탁기<br/>제각각인 폴더 경로를 /^ws 로 통일"]
+    B --> C["2. 메모리 신호등<br/>남은 RAM 보고 스왑 안 나게 -jobs 배분"]
+    C --> D["3. WMO 다차선 고속도로<br/>481초 걸리던 1코어 줄 세우기 → 0초"]
+    D --> E{"4. 외부 금고 조회<br/>코드 + Assets.car + XIB"}
+    E -->|"이미 구워둔 게 있음"| F["5. 0바이트 포인터 연결<br/>복사 없이 2.33ms 만에 복원"]
+    E -->|"새로 구워야 함"| G["5-B. Singleflight 조율<br/>여러 서버 중 1대만 대표로 컴파일"]
+    F --> H["6. 최종 링킹 & 패키징<br/>3분 54초 만에 완주!"]
+    G --> H
+```
+
+---
+
+### 1. 방을 치워도 금고는 버리지 않습니다 — 외부 금고(`~/.hyperbuild`)와 0바이트 포인터 복제
+
+기본 Xcode는 컴파일 캐시와 iOS SDK 모듈을 전부 `DerivedData` 폴더 안에 넣어둡니다. 그래서 트러블슈팅하느라(혹은 CI가 클린 빌드를 하느라) `rm -rf DerivedData`를 치는 순간 애써 구워둔 캐시까지 쓰레기통에 함께 날아갑니다. 게다가 캐시에서 파일을 꺼내올 때도 수 기가바이트를 바이트 단위로 새로 복사하느라 SSD가 버벅입니다.
+
+<p align="center">
+  <img src="docs/assets/illustrations/vault-zerocopy.jpg" width="880" alt="빗자루로 작업 폴더를 쓸어내도 별도의 외부 금고에서 포인터 광선만으로 산출물을 즉시 연결하는 일러스트">
+</p>
+
+<p align="center">
+  <img src="docs/assets/diagrams/02-vault-and-zerocopy-ko.svg" width="940" alt="외부 금고 ~/.hyperbuild 와 APFS clonefile 제로카피 복원 원리 도식">
+</p>
+
+HyperSwiftBuild는 금고를 아예 집 바깥(`~/.hyperbuild`)으로 빼둡니다. 이제 `DerivedData`를 하루에 열 번 날려도 캐시는 멀쩡합니다. 파일을 꺼내올 때도 실제 데이터를 복사하지 않고 macOS APFS의 `clonefile(2)`과 `mmap`으로 **"저 금고 칸에 있는 데이터랑 똑같음"** 이라는 이름표(포인터)만 톡 붙여줍니다. 수 기가바이트짜리 워크스페이스를 통째로 복제하는 데 **`2.33ms`(0.002초), 추가 디스크 용량 `0바이트`** 면 충분합니다.
+
+---
+
+### 2 & 3. 8분짜리 '1차선 톨게이트'를 허물고, 잊혀진 이미지(`Assets.car`)까지 캐싱합니다
+
+단순히 컴파일 캐시만 켰을 때 빌드가 11분 31초에 멈춰 서 있던 결정적인 원인 두 가지입니다.
+
+<p align="center">
+  <img src="docs/assets/diagrams/03-wmo-highway-and-assets-ko.svg" width="940" alt="481초 단일 코어 작업 탐색을 없애는 WMO 다차선 고속도로와 Assets.car 에셋 캐싱 도식">
+</p>
+
+* **481초 외길 정체 → 0초**: 약 2만 개 파일을 낱개로 빌드하면, Xcode 내부(`SwiftDriverJobDiscovery`)에서 스레드 **단 1개**가 작업 순서를 줄 세우느라 **8분(`481.1초`)** 동안 나머지 17개 코어를 놀립니다. HyperSwiftBuild는 프로젝트 수정 없이 병렬 모듈 그래프(`wholemodule` + `Parallel WMO`)와 공유 스캐너를 자동 적용해, 2만 개의 좁은 골목길을 큼직한 다차선 고속도로로 바꿉니다.
+* **아이콘·스토리보드 82.5초 → 1.1초**: 코드 컴파일이 순식간에 끝나면 평소엔 묻혀 있던 에셋 압축(`actool`, 82.5초)과 스토리보드 변환(`ibtool`, 24.1초)이 가장 큰 병목이 됩니다. `hyperbuild-actool`과 `hyperbuild-ibtool`이 이미지 바이트의 지문(SHA-256)을 찍어, 바뀐 그림이 없으면 무거운 재압축을 건너뛰고 금고에서 완성된 `Assets.car`를 바로 꺼내 놓습니다 (**73.6배 가속**).
+
+---
+
+### 4. 내 맥북과 CI 서버의 폴더 이름이 달라도 100% 맞는 '경로 세탁기'
+
+컴파일러는 은근히 고집이 세서, 민수 님 맥북(`/Users/minsu/MyApp`)과 CI 서버(`/tmp/ci-slot-2/MyApp`)의 앞쪽 폴더 이름만 달라도 **"어? 처음 보는 파일이네!"** 하고 캐시를 버립니다. 특히 macOS에서는 `/tmp`가 사실 `/private/tmp`를 가리키는 심볼릭 링크라서 경로가 어긋나기 쉽습니다.
+
+<p align="center">
+  <img src="docs/assets/illustrations/path-washer-stamp.jpg" width="880" alt="세 대의 서로 다른 컴퓨터에서 나온 제각각의 경로 종이띠가 중앙 프레스 기계를 거쳐 똑같은 규격 타일로 찍혀 나오는 일러스트">
+</p>
+
+<p align="center">
+  <img src="docs/assets/diagrams/04-path-washer-ko.svg" width="940" alt="심볼릭 링크 추적과 /^ws, /^dd 표준 별명으로 머신 간 100% 캐시 적중을 만드는 경로 세탁기 도식">
+</p>
+
+HyperSwiftBuild는 빌드 시작 직전에 모든 숨은 심볼릭 링크(`realpath`)를 풀어낸 뒤, 프로젝트 폴더는 무조건 **`/^ws`**, `DerivedData`는 **`/^dd`**, 중간 산출물 폴더는 **`/^objroot`** 라는 공통 별명으로 바꿔치기합니다. 덕분에 **CI 서버가 구워둔 캐시를 재택근무 중인 내 맥북이 받아도 `3,649 / 3,649 (100.0%)` 단 한 건도 빗나가지 않고 그대로 맞습니다.**
+
+---
+
+### 5. 같은 모듈을 서버 3대가 중복으로 굽지 않게 막고, 재빌드 도미노를 끊습니다
+
+<p align="center">
+  <img src="docs/assets/diagrams/05-singleflight-and-cutoff-ko.svg" width="940" alt="Singleflight 분산 액터 중복 컴파일 차단 및 7ms API 껍데기 스캐너 도식">
+</p>
+
+* **Singleflight 교통정리 (`ActionCoordinator`)**: PR을 올리면 유닛 테스트·UI 테스트·아카이브 서버 3대가 동시에 출발합니다. 3대가 똑같은 모듈을 각자 땀 흘리며 3번 컴파일하지 않도록, 1등으로 도착한 서버만 컴파일하고 나머지 2대는 CPU를 0%만 쓰며 잠깐 기다렸다가 완성본을 즉시 나눠 받습니다.
+* **7ms API 껍데기 판별기 (`SignatureCutoffScanner`)**: 공통 모듈 함수 안쪽의 `print()` 로그나 주석만 바꿨을 때 상위 화면 100개가 도미노처럼 다시 빌드되는 걸 막기 위해, 0.007초 만에 `{ ... }` 속살을 발라내고 외부 공개 인터페이스(API 시그니처)가 바뀌었는지 즉시 판별합니다.
+
+---
+
+### 6. Mac 1대에서 빌드 3개를 스왑 없이 돌리는 두뇌와 오염 걱정 없는 팀 캐시 허브
+
+<p align="center">
+  <img src="docs/assets/illustrations/fleet-mesh-governor.jpg" width="880" alt="세 대의 Mac 서버가 균형 잡힌 게이지로 단일 파이프를 통해 중앙 허브에 캐시를 모으고, 팀원 노트북들은 방패 밸브를 거쳐 안전하게 받아가는 일러스트">
+</p>
+
+<p align="center">
+  <img src="docs/assets/diagrams/06-governor-and-team-hub-ko.svg" width="940" alt="HostResourceGovernor 슬롯별 스레드 배분 및 사내 허브 Read/Write 열쇠 분리 도식">
+</p>
+
+* **메모리 신호등 (`HostResourceGovernor`)**: Mac 1대에서 순정 `xcodebuild` 3개를 동시에 띄우면 컴파일러 프로세스 수십 개가 한꺼번에 메모리를 삼켜 SSD 스왑 지옥에 빠집니다. 거버너는 실시간 P/E 코어 수, 남은 메모리, 발열을 재서 `-jobs 14 / 9 / 6`처럼 스레드 개수를 똑똑하게 나눠줍니다. 덕분에 **스왑 0바이트**로 3건을 동시에 돌려 **처리량을 4.86배**로 끌어올립니다.
+* **읽기/쓰기 열쇠 분리 & 2단 자동 창고**: 깨끗한 CI 서버에만 쓰기 열쇠(`--write-token`)를 주고 개발자 노트북엔 읽기 전용 열쇠(`--read-token`)만 배포해 로컬 실험 코드가 사내 캐시를 오염시키는 사고를 막습니다. 빠른 1층 SSD(`--max-size-gb`)가 차면 오래된 순으로 자동 청소하고, 2층 사내 NAS(`--l3-dir`)에는 옛날 브랜치 캐시까지 영구 보관합니다.
+
+> **사내 Confluence / Notion / GitHub Wiki에 바로 붙여 쓸 팀 온보딩 문서가 필요하신가요?**
+> * **[그림으로 보는 빌드 시간 74% 단축 원리 (사내 위키 상세판)](wiki/How-It-Cuts-Build-Time.ko.md)**
+> * **[신규 입사자 3분 세팅 & CI 서버 운영 가이드 · 단골 FAQ](wiki/Team-Onboarding-And-FAQ.ko.md)**
+> * **[Xcode · VS Code / Cursor · Neovim · AI 에이전트 연동 완전 가이드](wiki/IDE-Editor-And-Agent-Guide.ko.md)**
+> * **[브라우저에서 클릭하며 소스 코드까지 추적하는 인터랙티브 구조도](https://froloth.github.io/HyperSwiftBuild/interactive-architecture.html)**
 
 ---
 
 ## 검증된 클린 빌드 실측 벤치마크
 
-아래 모든 수치는 증분 빌드가 아니라 매 측정 직전 `rm -rf DerivedData`로 모든 중간 산출물과 로컬 컴파일 캐시를 **100% 완전 초기화한 클린 빌드** 기준입니다 (18코어 Apple Silicon Mac, Xcode 27.3 / Swift 6.4.4 실측).
+아래 모든 숫자는 증분 빌드가 아니라 매 측정 직전 `rm -rf DerivedData`로 모든 중간 산출물과 로컬 컴파일 캐시를 **100% 완전히 비운 클린 빌드** 실측치입니다 (18코어 Apple Silicon Mac, Xcode 27.3 / Swift 6.4.4).
 
-### 1. 초대형 프로덕션 iOS 슈퍼앱 Release `archive` (334개 타겟, 71개 서브프로젝트, `-O` 최적화 + `771 MB` dSYM)
+### 1. 대규모 실제 서비스 iOS 앱 Release `archive` (334개 타겟, 71개 서브프로젝트, `-O` 최적화 + `771 MB` dSYM)
 
-매 실행 직전 `rm -rf DerivedData` 및 `.xcarchive` 완전 삭제 후 메인 앱 + App Extension 6종 + WatchKit App + `771 MB` dSYM(`1.4 GB` `.xcarchive`) 전체 패키징을 완주한 실측치입니다:
+매 실행 직전 `rm -rf DerivedData` 및 `.xcarchive` 삭제 후 메인 앱 + App Extension 6종 + WatchKit App + dSYM 17종(`1.4 GB` `.xcarchive`) 전체 패키징 완주 기록입니다:
 
-| 클린 아카이브 측정 시나리오 (`rm -rf DerivedData`) | 벽시계 소요 시간 | 총 CPU 연산 시간 (`user + sys`) | 순정 대비 비율 (단축률) | 실측 캐시 적중률 및 핵심 병목 제거 내역 |
-| --- | :---: | :---: | :---: | --- |
-| **1. 순정 `xcodebuild archive` 클린 기준선** | **904.83초** (`15분 05초`) | `9,260.26초` | `100.0%` (기준) | 334개 전체 타겟 Release `-O` 컴파일, 에셋/스토리보드, `dsymutil` 전체 실행 |
-| **2. HyperSwiftBuild v0.3.0 클린 `archive`** | **234.47초** (`3분 54초`) | **1,228.55초** (`-86.7%` CPU 절감, `7.54배` 연산 효율) | **25.9% (-74.1%, 3.86배 가속)** | 컴파일러 CAS **3,649 / 3,649 (100.0%)** + `actool`/`ibtool` **85 / 85 (100.0%)** 적중 (`DerivedData` 외부 L1 CAS/SDK 모듈 영속화 + 병렬 WMO 그래프로 `481초` 단일 스레드 `SwiftDriverJobDiscovery` 병목 제거) |
+| 클린 아카이브 측정 조건 (`rm -rf DerivedData`) | 실제 걸린 시간 | 총 CPU 연산 시간 (`user + sys`) | 순정 대비 단축률 | 캐시 적중률 및 사라진 병목 |
+| --- | --- | --- | --- | --- |
+| **1. 순정 `xcodebuild archive` 클린 기준선** | **904.83초** (`15분 05초`) | `9,260.26초` | `100.0%` (기준) | 334개 타겟 전체 Release `-O` 컴파일, 에셋/스토리보드, `dsymutil` 전체 실행 |
+| **2. HyperSwiftBuild v0.3.0 클린 `archive`** | **234.47초** (`3분 54초`) | **1,228.55초** (`-86.7%` CPU 절감, `7.54배` 효율) | **25.9% (-74.1%, 3.86배 가속)** | 컴파일러 **3,649 / 3,649 (100.0%)** + 리소스 **85 / 85 (100.0%)** 적중 · `481초` 단일 스레드 탐색 병목 & `11 GB` 재복사 제거 |
 
-### 2. 별도 네트워크 원격 Hub 및 단일 Mac 멀티테넌트 동시 빌드 (71개 서브프로젝트 워크스페이스, Debug 스킴)
+### 2. 별도 네트워크 원격 허브 및 단일 Mac 3중 동시 빌드 (71개 서브프로젝트 워크스페이스, Debug 스킴)
 
-| 클린 빌드 측정 시나리오 (매 실행 전 `DerivedData` 완전 삭제) | 벽시계 소요 시간 | 순정 대비 비율 (단축률) | 실측 캐시 적중률 및 텔레메트리 |
-| --- | :---: | :---: | --- |
-| **1. 순정 `xcodebuild` 클린 빌드 (Baseline)** | **143.16초** | `100.0%` (기준) | 전체 Swift/Obj-C 모듈 및 에셋 카탈로그 풀 컴파일 |
-| **2. 별도 네트워크 노드 (`TCP` 원격 Hub `read-only` 풀, 로컬 캐시 `0 B`)** | **56.82초** | **39.7% (-60.3%, 2.52배 가속)** | **5,148 / 5,148 (100.0%)** 적중, 멀티플렉싱 TCP HTTP/2로 `1.40 GB`(9,537 오브젝트) 복원 |
-| **3. 로컬 개발자 클린 빌드 (로컬 L1 NVMe 제로카피 CAS)** | **49.58초** | **34.6% (-65.4%, 2.89배 가속)** | **5,148 / 5,148 (100.0%)** 적중, APFS `clonefile(2)` 즉시 스테이징 |
-| **4. 단일 Mac 3중 동시 클린 빌드 (멀티테넌트 Runner 밀도)** | **3건 합산 88.38초** (1건당 실효 **29.46초**) | 순정 3회 순차(`429.48초`) 대비 **20.6% (4.86배 처리량)** | `HostResourceGovernor`가 `-jobs 14 / 9 / 6` 동적 배분, 총 `6.66 GB` 서빙, 스왑 0건 |
+| 클린 빌드 시나리오 (매 실행 전 `DerivedData` 완전 삭제) | 실제 걸린 시간 | 순정 대비 단축률 | 측정 메모 |
+| --- | --- | --- | --- |
+| **1. 순정 `xcodebuild` 클린 빌드** | **143.16초** | `100.0%` (기준) | 전체 Swift/Obj-C 모듈 및 에셋 카탈로그 풀 컴파일 |
+| **2. 별도 네트워크 맥북 (로컬 캐시 `0 B`, 원격 허브에서 다운로드)** | **56.82초** | **39.7% (-60.3%, 2.52배 가속)** | **5,148 / 5,148 (100.0%)** 적중, 멀티플렉싱 HTTP/2로 `1.40 GB`(9,537개 조각) 수신 |
+| **3. 로컬 개발자 클린 빌드 (로컬 L1 금고 제로카피)** | **49.58초** | **34.6% (-65.4%, 2.89배 가속)** | **5,148 / 5,148 (100.0%)** 적중, APFS `clonefile(2)` 포인터 즉시 복원 |
+| **4. Mac 1대에서 클린 빌드 3개 동시 실행 (멀티슬롯 CI)** | **3건 합산 88.38초** (1건당 **29.46초**) | 순정 3회 순차(`429.48초`) 대비 **20.6% (4.86배 처리량)** | 거버너가 `-jobs 14 / 9 / 6` 자동 배분, 총 `6.66 GB` 서빙, **스왑 0바이트** |
 
-#### 빌드 단계별 누적 CPU 시간 단축 (`xcodebuild -showBuildTimingSummary` 실측)
+#### 어느 단계에서 시간이 줄었을까? (`xcodebuild -showBuildTimingSummary` 누적 CPU 시간)
 
-| 빌드 단계 (Build Phase) | 태스크 수 | 순정 클린 빌드 | **HyperSwiftBuild 클린 빌드** | 제거된 CPU 연산량 |
-| --- | :---: | :---: | :---: | :---: |
-| `SwiftCompile` | 864 | 582.29초 | **11.45초** | **-98.0% (50.8배 가속)** |
-| `CompileC` (Obj-C / C / C++) | 1,099 | 424.16초 | **5.24초** | **-98.8% (80.9배 가속)** |
-| `CompileAssetCatalogVariant` (`actool`) | 2 | 82.49초 | **1.12초** | **-98.6% (73.6배 가속)** |
-| `SwiftEmitModule` | 70 | 55.03초 | **0.81초** | **-98.5% (67.9배 가속)** |
-| `CompileStoryboard` | 11 | 24.11초 | **3.58초** | **-85.2% (6.7배 가속)** |
+| 빌드 단계 | 작업 수 | 순정 클린 빌드 | **HyperSwiftBuild** | 줄어든 CPU 시간 |
+| --- | ---: | ---: | ---: | ---: |
+| `SwiftCompile` (Swift 소스 컴파일) | 864 | 582.29초 | **11.45초** | **-98.0% (50.8배)** |
+| `CompileC` (Obj-C / C / C++) | 1,099 | 424.16초 | **5.24초** | **-98.8% (80.9배)** |
+| `CompileAssetCatalogVariant` (`actool`) | 2 | 82.49초 | **1.12초** | **-98.6% (73.6배)** |
+| `SwiftEmitModule` (모듈 인터페이스) | 70 | 55.03초 | **0.81초** | **-98.5% (67.9배)** |
+| `CompileStoryboard` (`ibtool`) | 11 | 24.11초 | **3.58초** | **-85.2% (6.7배)** |
 
-### 3. 프로젝트 형태별 교차 검증
+### 3. 서로 다른 프로젝트 형태 & 폴더 경로 교차 검증
 
-* **iOS + watchOS 멀티타겟 `.xcodeproj` (서로 다른 체크아웃 경로 A -> B 교차 클린 빌드)**: 순정 `12.84초` -> 콜드 캐시 첫 빌드 `8.98초 (-30.1%)` -> 타 경로 클린 빌드 **`3.48초 (-72.9%, 310/310 = 100.0% 적중)`**, APFS 워크스페이스 복제 **`2.33 ms`**
-* **macOS 멀티패키지 `.xcworkspace` (4개 로컬 SwiftPM 패키지, 15개 스킴)**: 순정 `14.69초` -> 클린 빌드 **`7.76초 (-47.2%, 342/342 = 100.0% 적중)`**
+* **iOS + watchOS 멀티타겟 `.xcodeproj` (폴더 경로 A에서 굽고 → 전혀 다른 경로 B에서 클린 빌드)**: 순정 `12.84초` → 캐시 없는 첫 빌드 `8.98초 (-30.1%)` → 경로 B 클린 빌드 **`3.48초 (-72.9%, 310/310 = 100.0% 적중)`**, APFS 워크스페이스 복제 **`2.33 ms`**
+* **macOS 멀티패키지 `.xcworkspace` (로컬 SwiftPM 패키지 4개, 스킴 15개, Obj-C 브리지)**: 순정 `14.69초` → 클린 빌드 **`7.76초 (-47.2%, 342/342 = 100.0% 적중)`**
 
 ---
 
 ## 설치 방법
 
-HyperSwiftBuild는 외부 동적 프레임워크 의존성이 없는 **3개의 독립 실행형 바이너리(`hyperbuild`, `hyperbuild-actool`, `hyperbuild-ibtool`)** 로 배포됩니다.
+외부 런타임 프레임워크 설치 없이 macOS 기본 시스템 라이브러리만 쓰는 **가벼운 실행 파일 4개(`hyperbuild`, `hyperbuild-actool`, `hyperbuild-ibtool`, `hyperbuild-swb-service`)** 로 설치됩니다.
 
-### Homebrew 설치 (권장)
+### Homebrew 설치 (가장 간편)
 
 ```bash
 brew tap froloth/tap
 brew install froloth/tap/hyperbuild
 ```
 
-### 원클릭 cURL 설치
+### 한 줄 cURL 설치
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Froloth/HyperSwiftBuild/main/scripts/install.sh | bash
 ```
 
+### 소스에서 직접 빌드 (Swift 6.1+ / Xcode 26+)
+
+```bash
+git clone https://github.com/Froloth/HyperSwiftBuild.git
+cd HyperSwiftBuild
+./scripts/package-release.sh 0.4.0
+sudo tar -xzf dist/hyperbuild-0.4.0-macos-arm64.tar.gz -C /usr/local --strip-components=0
+```
+
 ---
 
-## 빠른 시작 및 별도 네트워크 원격 CI Runner 연동
+## 바로 써보기 (Quick Start)
 
-### 1. 로컬 단독 가속 (오프라인 / Zero-Config)
+### 1. 내 맥북에서 혼자 바로 쓰기 (설정 0개, 오프라인 동작)
+
+기존 `xcodebuild` 명령 앞에 `hyperbuild build --`만 붙이세요. 백그라운드 데몬이 안 떠 있으면 0.1초 안에 `~/.hyperbuild/cas.sock`에 알아서 켜집니다.
 
 ```bash
 hyperbuild build -- \
@@ -106,10 +239,10 @@ hyperbuild build -- \
   build
 ```
 
-### 2. 중앙 원격 캐시 허브 + 원격 Runner + 로컬 개발자 하이브리드 구성
+### 2. 사내 중앙 캐시 허브 + CI 서버 + 팀원 맥북 연결하기
 
 ```bash
-# [중앙 허브 서버] TCP 9876(gRPC CAS) 및 9877(분산 액터 클러스터), L1 용량 상한(LRU GC), L3 영구 아카이브, Read/Write 분리 토큰 적용
+# [1. 사내 중앙 허브 서버] TCP 9876(캐시 gRPC) & 9877(Singleflight 클러스터), L1 120GB 자동 청소, L3 NAS 보관, 읽기/쓰기 키 분리
 hyperbuild daemon \
   --storage /var/lib/hyperbuild/cas-store \
   --l3-dir /mnt/shared-nas/hyperbuild-l3 \
@@ -119,29 +252,70 @@ hyperbuild daemon \
   --tcp-bind 0.0.0.0:9876 \
   --cluster-bind 0.0.0.0:9877
 
-# [원격 CI Runner] write-token 인증을 통해 read-write 모드로 캐시 소비 및 신규 산출물 업로드
+# [2. 사내 CI 빌드 서버] Write 토큰으로 기존 캐시 재사용 + 새로 구운 결과물 업로드
 rm -rf /private/tmp/hb-dd/MyApp
 hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-write --token "$HYPERBUILD_WRITE_TOKEN" -- \
   -workspace MyApp.xcworkspace -scheme MyApp -derivedDataPath /private/tmp/hb-dd/MyApp build
 
-# [로컬 개발자 Mac] read-token 인증을 통해 중앙 캐시 오염(Cache Poisoning) 위험이 원천 차단된 read-only 다운로드 수행
+# [3. 개발팀 개인 맥북] Read-Only 토큰으로 오염 위험 없이 빠르게 받아만 쓰기
 hyperbuild build --remote-hub cache-hub.example.com:9876 --mode read-only --token "$HYPERBUILD_READ_TOKEN" -- \
   -workspace MyApp.xcworkspace -scheme MyApp build
+```
 
-# [운영 및 분석 도구] 온디맨드 LRU 가비지 컬렉션 및 Rattle 스타일 Swift API 시그니처 해시 스캔
+### 3. Xcode IDE(`⌘B`), VS Code / Cursor, Neovim / Zed(`sourcekit-lsp`), AI 에이전트 연동
+
+```bash
+# [1. 워크스페이스 초기화] .hyperbuild.toml, sourcekit-lsp용 .bsp/hyperbuild.json, VS Code/Zed 태스크 및 MCP 설정 일괄 생성
+hyperbuild init --all
+
+# [2. Xcode GUI 앱 (⌘B / Archive) 연동]
+# - 옵션 A: launchd 상주 데몬 + IDE 전용 ~/.hyperbuild/xcode/HyperBuild.ide.xcconfig 생성 (IndexStore 및 증분 디버깅 보존)
+hyperbuild xcode setup --mode xcconfig
+# - 옵션 B: 프로젝트 파일 수정 0줄로 Dock에서 실행한 Xcode 전체에 글로벌 적용 (OverridingXCConfigPath)
+hyperbuild xcode setup --mode global
+# - 옵션 C: SWBBuildService 프록시 번들 활성화 상태로 Xcode 실행 (백그라운드 에이전트와 HostResourceGovernor 슬롯 조율)
+hyperbuild xcode open MyApp.xcworkspace
+
+# [3. SweetPad, xcodebuild.nvim, Fastlane, Tuist 무수정 가속] 투명 xcodebuild PATH 심 설치
+hyperbuild shim install
+export PATH="$HOME/.hyperbuild/shims:$PATH"
+
+# [4. AI 코딩 에이전트 (Claude Code, Codex, Antigravity, Cursor, Paseo)]
+# - 내장 MCP 서버(.mcp.json), 공식 SKILL.md, Claude PreToolUse 명령 자동 변환 훅 설치
+hyperbuild agent setup --claude
+# - 5만 줄 이상의 원시 xcodebuild 로그를 30줄 이내의 핵심 에러/Fix-it으로 압축하는 에이전트 전용 빌드 & 테스트
+hyperbuild build --profile agent --format agent
+hyperbuild test --profile agent --format agent --only MyAppTests/CheckoutTests
+
+# [5. GUI 앱용 원격 Hub 토큰 안전 저장 (macOS Keychain)]
+hyperbuild auth login --hub cache-hub.example.com:9876 --token "$HYPERBUILD_READ_TOKEN"
+
+# [6. 실시간 상태 조회, 용량 정리, 7ms API 시그니처 스캔, 2.3ms 제로카피 복제]
+hyperbuild status
 hyperbuild gc --max-size-gb 40
 hyperbuild signature-hash Sources/MyCoreModule
+hyperbuild clone-workspace /path/to/base-repo /path/to/runner-slot-2
 ```
 
 ---
 
-## 아키텍처
+## 내부 모듈 구성
 
-* **`HyperCASProtocol`**: Xcode `CASDBService` 및 `KeyValueDB` gRPC 와이어 프로토콜 코덱
-* **`HyperStorageEngine`**: 하드웨어 가속 SHA-256 CAS + APFS `clonefile(2)` 제로카피 스테이징 + LRU 자동 디스크 회수(`--max-size-gb`) + L3 영구 아카이브 티어(`--l3-dir`) + Bearer 인증 `NIOHTTP2` WAN 클라이언트
-* **`HyperDistributedMesh`**: `swift-distributed-actors` 기반 Singleflight `ActionCoordinator` (동시 중복 컴파일 제거) 및 `RemoteCompileWorker` 원격 컴파일 분산 액터
-* **`HyperHostGovernor`**: Apple Silicon P/E 코어, 가용 메모리(`host_statistics64`), 발열(`thermalState`) 기반 멀티테넌트 `-jobs` 동적 거버너, `APFSWorkspaceCloner`, Rattle 스타일 `SignatureCutoffScanner`
-* **`HyperActoolShim` & `HyperIbtoolShim`**: `ASSETCATALOG_EXEC`(`Assets.car`) 및 `IBC_EXEC`(`.storyboardc`, `.nib`) 리소스 컴파일 분산 CAS 캐시 심
+| 모듈 경로 | 맡고 있는 역할 |
+| --- | --- |
+| [`Sources/HyperCASProtocol`](Sources/HyperCASProtocol) | Xcode 내장 `CASDBService` 및 `KeyValueDB` 6개 gRPC 바이너리 프로토콜 코덱 |
+| [`Sources/HyperStorageEngine`](Sources/HyperStorageEngine) | SHA-256 금고 엔진, APFS `clonefile(2)` 제로카피 복원, LRU 용량 자동 청소, L3 NAS 연동, HTTP/2 원격 클라이언트 |
+| [`Sources/HyperDistributedMesh`](Sources/HyperDistributedMesh) | `swift-distributed-actors` 기반 Singleflight 중복 컴파일 차단(`ActionCoordinator`) 및 원격 컴파일 워커 |
+| [`Sources/HyperHostGovernor`](Sources/HyperHostGovernor) | P/E 코어·메모리·발열 기반 멀티슬롯 `-jobs` 거버너, 2.3ms APFS 폴더 복제기, 7ms Swift API 시그니처 판별기 |
+| [`Sources/HyperCASDaemon`](Sources/HyperCASDaemon) | 로컬 유닉스 소켓 + 원격 TCP HTTP/2 듀얼 서버 및 Read/Write 토큰 권한 게이트 |
+| [`Sources/HyperActoolShim`](Sources/HyperActoolShim) | `Assets.car` 에셋 카탈로그 컴파일 가로채기 캐시 심 + `llbuild` 의존성(`.d`) 생성 |
+| [`Sources/HyperIbtoolShim`](Sources/HyperIbtoolShim) | `.storyboardc` / `.nib` 스토리보드·XIB 컴파일 캐시 심 |
+| [`Sources/HyperProjectConfig`](Sources/HyperProjectConfig) | 컨텍스트 프로파일(`ci`/`ide`/`agent`/`preview`), `.hyperbuild.toml` 파서, macOS Keychain 인증, 컨테이너 자동 탐색 |
+| [`Sources/HyperDiagnostics`](Sources/HyperDiagnostics) | 컴파일러 및 XCTest/SwiftTesting 실시간 파서, 에러 중복 제거, `HyperBuildOrchestrator`, `agent`/`json`/`ndjson`/`sarif` 포매터 |
+| [`Sources/HyperBSPServer`](Sources/HyperBSPServer) | `sourcekit-lsp`용 네이티브 Build Server Protocol v2.1 서버 (`SignatureCutoffScanner` 조기 차단 결합) |
+| [`Sources/HyperMCPServer`](Sources/HyperMCPServer) | AI 에이전트용 내장 Model Context Protocol(`stdio`) 서버 (빌드·테스트·임팩트 스캔·제로카피 샌드박스 6대 Tool) |
+| [`Sources/HyperSWBProxy`](Sources/HyperSWBProxy) | 프로젝트 무수정 Xcode `SWBBuildService` 프록시 번들 및 거버너 세션 조율기 |
+| [`Sources/HyperBuildCLI`](Sources/HyperBuildCLI) | 통합 `hyperbuild` CLI (`build`, `test`, `init`, `xcode`, `bsp`, `mcp`, `shim`, `agent`, `auth`, `daemon`, `status`, `gc`) |
 
 ---
 
@@ -156,3 +330,5 @@ hyperbuild signature-hash Sources/MyCoreModule
 ## License & Attribution
 
 [Apache License, Version 2.0](LICENSE) 라이선스 하에 배포됩니다. 라이선스 제4조(c) 및 제4조(d)항에 따라 소스 또는 바이너리를 수정하거나 재배포할 때는 각 파일의 저작권 고지와 [NOTICE](NOTICE) 파일의 원작자(**bbdyno**) 귀속 문구를 반드시 유지해야 합니다.
+
+Apple, Xcode, Swift, macOS는 Apple Inc.의 상표입니다. HyperSwiftBuild는 [Froloth](https://github.com/Froloth)의 독립 오픈소스 엔지니어링 프로젝트이며 Apple Inc.와 제휴되어 있지 않습니다.

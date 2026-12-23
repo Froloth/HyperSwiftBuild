@@ -4,7 +4,7 @@
   const INSTALL_COMMANDS = {
     brew: "brew tap froloth/tap && brew install froloth/tap/hyperbuild",
     curl: "curl -fsSL https://raw.githubusercontent.com/Froloth/HyperSwiftBuild/main/scripts/install.sh | bash",
-    source: "git clone https://github.com/Froloth/HyperSwiftBuild.git && cd HyperSwiftBuild && ./scripts/package-release.sh 0.3.0"
+    source: "git clone https://github.com/Froloth/HyperSwiftBuild.git && cd HyperSwiftBuild && ./scripts/package-release.sh 0.4.0"
   };
 
   const WORKLOADS = {
@@ -68,8 +68,8 @@
 
 // Symlink-safe prefix canonicalization injected automatically before xcodebuild:
 // $(PROJECT_DIR)=/^src  $(OBJROOT)=/^objroot  $(DERIVED_DATA_DIR)=/^dd`,
-      noteEn: "Implements the exact Protobuf wire contract of Xcode's libToolchainCASPlugin.dylib over Unix sockets locally and HTTP/2 TCP across separate networks, pre-resolving /tmp -> /private/tmp symlinks so action hashes match 100% across hosts.",
-      noteKo: "Xcode 내장 libToolchainCASPlugin.dylib의 서브파일 LLVM CAS 프로토콜을 완벽 구현하고, macOS /tmp -> /private/tmp 심볼릭 링크를 사전 정규화해 서로 다른 머신 간 100% 캐시 키 일치를 보장합니다."
+      noteEn: "Speaks the exact binary gRPC wire language of Xcode's built-in cache plugin, while resolving hidden /tmp -> /private/tmp symlinks upfront so cache keys match 100% across every teammate's Mac and CI server.",
+      noteKo: "Xcode 내장 캐시 플러그인과 똑같은 언어로 대화하면서, macOS의 숨은 /tmp -> /private/tmp 심볼릭 링크 함정을 미리 풀어내 어느 맥북·CI 서버에서 빌드하든 100% 같은 캐시 지문이 나오게 맞춥니다."
     },
     {
       file: "Sources/HyperDistributedMesh/ActionCoordinatorMesh.swift",
@@ -88,8 +88,8 @@
         return .executeCompile(leaseID: registerLease(actionKey, requesterID))
     }
 }`,
-      noteEn: "When a commit triggers parallel UnitTest, UITest, and Archive jobs across multiple Mac runners at the same second, ActionCoordinator coalesces identical module compiles into a single execution while SignatureCutoffScanner detects body-only Swift edits.",
-      noteKo: "동일 커밋에 대해 여러 대의 사내 Mac Runner가 동시에 병렬 빌드를 시작할 때 중복 모듈 컴파일을 단 1회 실행으로 병합하며, SignatureCutoffScanner가 함수 본문만 바뀐 모듈의 인터페이스 불변을 7ms 내에 판별합니다."
+      noteEn: "When a push kicks off UnitTest, UITest, and Archive jobs on 3 runners at the same second, only the first runner compiles each new module while peers wait quietly at 0% CPU — and SignatureCutoffScanner spots body-only Swift edits in 7ms.",
+      noteKo: "PR을 올려 서버 3대가 동시에 빌드를 시작해도 1등 서버만 대표로 컴파일하고 나머지는 조용히 기다렸다 받아가며, 함수 안쪽 로그만 바꾼 경우 0.007초 만에 공개 API 불변을 알아채 불필요한 연쇄 재빌드를 막습니다."
     },
     {
       file: "Sources/HyperActoolShim/HyperActoolMain.swift",
@@ -105,8 +105,8 @@ if let manifest = try await lookupManifest(key: actionKey, client: casClient) {
     try buildDependencyInfoBinary(inputs: inputs, outputs: written).write(to: depInfoURL)
     return 0
 }`,
-      noteEn: "Hooks ASSETCATALOG_EXEC and IBC_EXEC while preserving SWBBuildService's XML version handshake and llbuild's binary dependency-info format, cutting single-threaded actool from 82.49s to 1.12s.",
-      noteKo: "SWBBuildService의 XML 버전 핸드셰이크와 llbuild 바이너리 의존성 포맷을 준수하며 ASSETCATALOG_EXEC 및 IBC_EXEC를 후킹하여 82.49초 걸리던 단일 스레드 에셋 컴파일을 1.12초로 단축합니다."
+      noteEn: "Wraps Xcode's asset and storyboard compilers cleanly: if no image bytes changed, it skips 82.49 seconds of single-core PNG packing and zero-copy clones the finished Assets.car out of CAS in 1.12 seconds.",
+      noteKo: "코드 컴파일 뒤에 숨어 있던 아이콘·이미지 압축(actool)과 스토리보드 변환을 가로채서, 바뀐 그림이 없으면 82.49초 걸리던 재압축을 건너뛰고 완성된 Assets.car를 1.12초 만에 금고에서 바로 꺼내 놓습니다."
     },
     {
       file: "Sources/HyperHostGovernor/HostResourceGovernor.swift",
@@ -121,17 +121,31 @@ if let manifest = try await lookupManifest(key: actionKey, client: casClient) {
         return grantLease(assignedJobs: perBuildJobs)
     }
 }`,
-      noteEn: "Samples Apple Silicon P/E core topology, free Unified Memory, and thermal state to partition -jobs budgets across concurrent runner slots, paired with separated Read/Write Bearer tokens and automatic L1->L3 LRU disk eviction.",
-      noteKo: "Apple Silicon P/E 코어, Mach 가용 메모리, 발열 상태를 실시간 계측해 동시 빌드 슬롯별 -jobs를 동적 배분하며, Read/Write 분리 토큰 인증과 L1->L3 자동 LRU 디스크 정리를 통합 제공합니다."
+      noteEn: "Checks real free Unified Memory, P/E core counts, and heat before each build so 3 concurrent CI jobs never swap SSD, paired with Read/Write token separation and automatic L1 SSD -> L3 NAS disk cleanup.",
+      noteKo: "새 빌드가 들어올 때마다 남은 메모리와 P/E 코어, 온도를 먼저 확인해 3개를 동시에 돌려도 스왑이 터지지 않게 조절하며, 쓰기/읽기 열쇠 분리와 오래된 캐시 자동 청소까지 알아서 챙깁니다."
+    },
+    {
+      file: "Sources/HyperMCPServer/MCPServer.swift",
+      code: `// 1) Native sourcekit-lsp BSP v2.1 early-cutoff via SignatureCutoffScanner (<7ms):
+if let scan = try? SignatureCutoffScanner.scan(path: target.directoryURL),
+   preparedSignatureHashes[target.uri] == scan.apiSignatureHashHex {
+    return earlyCutoffOK() // Skips downstream target re-prepare on body-only edits
+}
+
+// 2) Built-in MCP stdio tools + 99% token-compressed agent build diagnostics:
+let report = try await HyperBuildOrchestrator.execute(options) // profile: .agent
+return HyperDiagnosticsRenderer.renderAgentSummary(report: report)`,
+      noteEn: "Connects every developer surface to one daemon: native Build Server Protocol for VS Code/Cursor/Neovim (preserving IndexStore & Debug incremental builds), zero-touch Xcode Cmd+B proxy, and 6 MCP tools for Claude Code & Codex.",
+      noteKo: "VS Code·Cursor·Neovim용 내장 BSP 서버(자동완성 색인 및 증분 디버깅 보존), 프로젝트 수정 0줄 Xcode ⌘B 프록시, 그리고 5만 줄 로그를 30줄 에러·Fix-it으로 줄여주는 에이전트용 MCP 서버가 단일 바이너리에 통합되어 있습니다."
     }
   ];
 
   const DEPLOY_SNIPPETS = {
-    quickstart: `# Install hyperbuild, hyperbuild-actool, and hyperbuild-ibtool (v0.3.0)
+    quickstart: `# Install hyperbuild, hyperbuild-actool, hyperbuild-ibtool & hyperbuild-swb-service (v0.4.0)
 brew tap froloth/tap
 brew install froloth/tap/hyperbuild
 
-# Drop-in clean build acceleration (zero .xcodeproj or Tuist changes)
+# Drop-in clean build acceleration (zero .xcodeproj, Tuist, or Package.swift changes)
 hyperbuild build -- \\
   -workspace MyApp.xcworkspace \\
   -scheme MyApp \\
@@ -165,18 +179,23 @@ hyperbuild build \\
   -derivedDataPath "/private/tmp/hb-dd/slot-\${SLOT_ID}" \\
   CODE_SIGNING_ALLOWED=NO \\
   build`,
-    localdev: `# Developer workstations authenticate with Read-Only Token (writes rejected with gRPC status 7)
-hyperbuild build \\
-  --remote-hub ci-cache-hub.internal:9876 \\
-  --mode read-only \\
-  --token "$HYPERBUILD_READ_TOKEN" -- \\
-  -workspace MyApp.xcworkspace \\
-  -scheme MyApp \\
-  build
+    localdev: `# Save Read-Only token in macOS Keychain once (works in Dock-launched Xcode & VS Code!)
+hyperbuild auth login --hub ci-cache-hub.internal:9876 --token "$HYPERBUILD_READ_TOKEN"
 
-# Generate local .xcconfig for Xcode GUI (Cmd+B) + scan Swift module API signature hash
-hyperbuild xcode-config > HyperBuild.xcconfig
-hyperbuild signature-hash Sources/CoreModule`
+# Option A: Zero-project-edit global Xcode Cmd+B acceleration + background LaunchAgent
+hyperbuild xcode setup --mode global
+
+# Option B: Launch Xcode with SWBBuildService proxy (coordinates RAM/CPU with AI agents)
+hyperbuild xcode open MyApp.xcworkspace`,
+    agents: `# Bootstrap .hyperbuild.toml, .bsp/hyperbuild.json (sourcekit-lsp), and VS Code / Zed tasks
+hyperbuild init --all --hub ci-cache-hub.internal:9876
+
+# Transparent xcodebuild PATH shim for SweetPad, xcodebuild.nvim, Fastlane & Tuist
+hyperbuild shim install && export PATH="$HOME/.hyperbuild/shims:$PATH"
+
+# Wire up Claude Code / Codex / Antigravity (.mcp.json + SKILL.md + PreToolUse rewrite hook)
+hyperbuild agent setup --claude
+hyperbuild build --profile agent --format agent`
   };
 
   const params = new URLSearchParams(window.location.search);
@@ -204,6 +223,12 @@ hyperbuild signature-hash Sources/CoreModule`
       const val = lang === "ko" ? el.getAttribute("data-ko") : el.getAttribute("data-en");
       if (val !== null) {
         el.textContent = val;
+      }
+    });
+    document.querySelectorAll("[data-href-en]").forEach((el) => {
+      const url = lang === "ko" ? el.getAttribute("data-href-ko") : el.getAttribute("data-href-en");
+      if (url) {
+        el.setAttribute("href", url);
       }
     });
     renderHeroTimeboard(false);

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 460" width="1040" height="460" fill="none">
+  <rect width="1040" height="460" rx="12" fill="#FAF9F6"/>
+  <rect x="1" y="1" width="1038" height="458" rx="11" stroke="#111110" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <rect x="1" y="1" width="1038" height="62" rx="11" fill="#F4F2ED"/>
+  <line x1="1" y1="63" x2="1039" y2="63" stroke="#111110" stroke-width="1.2"/>
+  <rect x="28" y="24" width="24" height="18" rx="4" fill="#D9381E"/>
+  <text x="40" y="37" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">04</text>
+  <text x="64" y="38" fill="#111110" font-family="Pretendard, -apple-system, sans-serif" font-size="17" font-weight="800">내 맥북과 CI 서버의 폴더 이름이 달라도 100% 적중하는 '경로 세탁기'</text>
+
+  <!-- Subtitle explanation -->
+  <text x="36" y="92" fill="#4A4843" font-family="Pretendard, sans-serif" font-size="13">컴파일러는 파일 경로가 한 글자만 달라도 다른 코드로 오해합니다. HyperSwiftBuild는 빌드 직전 모든 경로를 '표준 별명'으로 세탁합니다.</text>
+
+  <!-- LEFT: 3 Different Machines -->
+  <rect x="32" y="114" width="320" height="82" rx="8" fill="#F4F2ED" stroke="#111110" stroke-width="1.2"/>
+  <circle cx="56" cy="140" r="11" fill="#111110"/>
+  <text x="56" y="144" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="10" font-weight="700">A</text>
+  <text x="76" y="144" fill="#111110" font-family="Pretendard, sans-serif" font-size="13" font-weight="700">민수의 사무실 맥북</text>
+  <rect x="48" y="158" width="288" height="26" rx="4" fill="#EAE7DF"/>
+  <text x="58" y="175" fill="#4A4843" font-family="'IBM Plex Mono', monospace" font-size="11">/Users/minsu/Desktop/MyApp/Login.swift</text>
+
+  <rect x="32" y="210" width="320" height="94" rx="8" fill="#F4F2ED" stroke="#111110" stroke-width="1.2"/>
+  <circle cx="56" cy="236" r="11" fill="#D9381E"/>
+  <text x="56" y="240" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="10" font-weight="700">B</text>
+  <text x="76" y="240" fill="#111110" font-family="Pretendard, sans-serif" font-size="13" font-weight="700">사내 CI 빌드 서버 (슬롯 2)</text>
+  <rect x="48" y="252" width="288" height="24" rx="4" fill="#EAE7DF"/>
+  <text x="58" y="268" fill="#4A4843" font-family="'IBM Plex Mono', monospace" font-size="11">/tmp/ci-slot-2/MyApp/Login.swift</text>
+  <text x="58" y="293" fill="#9E3B28" font-family="Pretendard, sans-serif" font-size="10.5" font-weight="600">*함정: macOS에서 /tmp는 실제론 /private/tmp 심볼릭 링크!</text>
+
+  <rect x="32" y="318" width="320" height="82" rx="8" fill="#F4F2ED" stroke="#111110" stroke-width="1.2"/>
+  <circle cx="56" cy="344" r="11" fill="#111110"/>
+  <text x="56" y="348" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="10" font-weight="700">C</text>
+  <text x="76" y="348" fill="#111110" font-family="Pretendard, sans-serif" font-size="13" font-weight="700">재택근무 영희의 외장 SSD</text>
+  <rect x="48" y="362" width="288" height="26" rx="4" fill="#EAE7DF"/>
+  <text x="58" y="379" fill="#4A4843" font-family="'IBM Plex Mono', monospace" font-size="11">/Volumes/FastSSD/ios/MyApp/Login.swift</text>
+
+  <!-- Arrows into Path Washer -->
+  <path d="M 352 155 L 412 232 M 352 257 L 412 257 M 352 359 L 412 282" stroke="#111110" stroke-width="1.8"/>
+  <polygon points="416,234 406,229 409,238" fill="#111110"/>
+  <polygon points="416,257 407,252 407,262" fill="#111110"/>
+  <polygon points="416,280 409,276 406,285" fill="#111110"/>
+
+  <!-- CENTER: The Path Washer Machine -->
+  <rect x="420" y="136" width="256" height="244" rx="12" fill="#111110"/>
+  <line x1="420" y1="140" x2="676" y2="140" stroke="#D9381E" stroke-width="4"/>
+  <text x="548" y="170" text-anchor="middle" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">PATH WASHER ENGINE</text>
+  <text x="548" y="192" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="15" font-weight="800">심볼릭 링크 추적 &amp; 표준화</text>
+
+  <rect x="440" y="210" width="216" height="44" rx="6" fill="#22211F" stroke="#3A3834"/>
+  <text x="548" y="229" text-anchor="middle" fill="#F4F2ED" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="600">1단계: 숨은 진짜 경로 찾기</text>
+  <text x="548" y="246" text-anchor="middle" fill="#A8A49B" font-family="'IBM Plex Mono', monospace" font-size="10">/tmp → /private/tmp 자동 해결</text>
+
+  <rect x="440" y="264" width="216" height="96" rx="6" fill="#22211F" stroke="#D9381E" stroke-width="1.2"/>
+  <text x="548" y="285" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="600">2단계: 공통 별명(Prefix) 부여</text>
+  <text x="458" y="308" fill="#A8A49B" font-family="'IBM Plex Mono', monospace" font-size="10.5">내 프로젝트 폴더 →</text>
+  <text x="638" y="308" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">/^ws</text>
+  <text x="458" y="328" fill="#A8A49B" font-family="'IBM Plex Mono', monospace" font-size="10.5">DerivedData 폴더 →</text>
+  <text x="638" y="328" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">/^dd</text>
+  <text x="458" y="348" fill="#A8A49B" font-family="'IBM Plex Mono', monospace" font-size="10.5">중간 빌드 폴더   →</text>
+  <text x="638" y="348" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">/^objroot</text>
+
+  <!-- Arrow out of Path Washer -->
+  <line x1="676" y1="257" x2="730" y2="257" stroke="#D9381E" stroke-width="3"/>
+  <polygon points="738,257 726,250 726,264" fill="#D9381E"/>
+
+  <!-- RIGHT: 100% Unified Cache Hit -->
+  <rect x="742" y="136" width="266" height="244" rx="12" fill="#FFF5F2" stroke="#D9381E" stroke-width="1.8"/>
+  <text x="875" y="170" text-anchor="middle" fill="#D9381E" font-family="Pretendard, sans-serif" font-size="14" font-weight="800">세 대 모두 똑같은 지문 탄생!</text>
+
+  <rect x="762" y="188" width="226" height="54" rx="6" fill="#FAF9F6" stroke="#111110"/>
+  <text x="875" y="209" text-anchor="middle" fill="#111110" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="700">/^ws/Login.swift</text>
+  <text x="875" y="229" text-anchor="middle" fill="#747068" font-family="'IBM Plex Mono', monospace" font-size="10">SHA-256: 8f94c2...e10b</text>
+
+  <rect x="762" y="258" width="226" height="102" rx="8" fill="#D9381E"/>
+  <text x="875" y="288" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="13" font-weight="700">타 머신 캐시 적중률</text>
+  <text x="875" y="320" text-anchor="middle" fill="#FFFFFF" font-family="'IBM Plex Mono', monospace" font-size="22" font-weight="800">100.0%</text>
+  <text x="875" y="344" text-anchor="middle" fill="#FADCD5" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="600">3,649 / 3,649 단 1건 오차 없음</text>
+
+  <!-- Footer Note -->
+  <text x="520" y="432" text-anchor="middle" fill="#4A4843" font-family="Pretendard, sans-serif" font-size="12.5" font-weight="600">효과: CI 서버가 밤새 구워둔 캐시를 아침에 출근한 팀원이 출근길 와이파이로 받아서 바로 3분 만에 빌드합니다.</text>
+</svg>

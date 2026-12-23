@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 470" width="1040" height="470" fill="none">
+  <rect width="1040" height="470" rx="12" fill="#FAF9F6"/>
+  <rect x="1" y="1" width="1038" height="468" rx="11" stroke="#111110" stroke-width="1.5"/>
+
+  <!-- Top Title Bar -->
+  <rect x="1" y="1" width="1038" height="62" rx="11" fill="#F4F2ED"/>
+  <line x1="1" y1="63" x2="1039" y2="63" stroke="#111110" stroke-width="1.2"/>
+  <rect x="28" y="24" width="24" height="18" rx="4" fill="#D9381E"/>
+  <text x="40" y="37" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">01</text>
+  <text x="64" y="38" fill="#111110" font-family="'Plus Jakarta Sans', -apple-system, sans-serif" font-size="17" font-weight="800">External Persistent Vault + Instant Zero-Copy APFS Pointers</text>
+
+  <!-- LEFT PANEL -->
+  <rect x="28" y="84" width="474" height="360" rx="10" fill="#F4F2ED" stroke="#D5D0C6" stroke-width="1.2"/>
+  <rect x="46" y="102" width="154" height="24" rx="12" fill="#4A4843"/>
+  <text x="123" y="118" text-anchor="middle" fill="#FAF9F6" font-family="'Plus Jakarta Sans', sans-serif" font-size="11.5" font-weight="700">Vanilla Xcode Trap</text>
+  <text x="46" y="150" fill="#111110" font-family="'Plus Jakarta Sans', sans-serif" font-size="15" font-weight="700">"Throwing out the safe every time you clean the room"</text>
+
+  <rect x="48" y="170" width="434" height="150" rx="8" fill="#EAE7DF" stroke="#9E3B28" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="66" y="194" fill="#9E3B28" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="700">DerivedData/ (Everything trapped in one folder)</text>
+
+  <rect x="66" y="210" width="124" height="58" rx="6" fill="#FAF9F6" stroke="#C8C3B8"/>
+  <text x="128" y="235" text-anchor="middle" fill="#4A4843" font-family="'Plus Jakarta Sans', sans-serif" font-size="12" font-weight="700">Compile Cache</text>
+  <text x="128" y="253" text-anchor="middle" fill="#747068" font-family="'IBM Plex Mono', monospace" font-size="10">.o / AST blobs</text>
+
+  <rect x="203" y="210" width="124" height="58" rx="6" fill="#FAF9F6" stroke="#C8C3B8"/>
+  <text x="265" y="235" text-anchor="middle" fill="#4A4843" font-family="'Plus Jakarta Sans', sans-serif" font-size="12" font-weight="700">Apple SDK PCMs</text>
+  <text x="265" y="253" text-anchor="middle" fill="#747068" font-family="'IBM Plex Mono', monospace" font-size="10">UIKit · SwiftUI</text>
+
+  <rect x="340" y="210" width="124" height="58" rx="6" fill="#FAF9F6" stroke="#C8C3B8"/>
+  <text x="402" y="235" text-anchor="middle" fill="#4A4843" font-family="'Plus Jakarta Sans', sans-serif" font-size="12" font-weight="700">SDK File Scan</text>
+  <text x="402" y="253" text-anchor="middle" fill="#747068" font-family="'IBM Plex Mono', monospace" font-size="10">StatCache</text>
+
+  <line x1="60" y1="215" x2="468" y2="265" stroke="#9E3B28" stroke-width="2.5"/>
+  <rect x="122" y="280" width="286" height="28" rx="14" fill="#9E3B28"/>
+  <text x="265" y="298" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="11.5" font-weight="700">rm -rf DerivedData → Everything Gone!</text>
+
+  <text x="48" y="352" fill="#4A4843" font-family="'Plus Jakarta Sans', sans-serif" font-size="12.5">• Every clean CI job or DerivedData reset wipes all cached work to zero</text>
+  <text x="48" y="376" fill="#4A4843" font-family="'Plus Jakarta Sans', sans-serif" font-size="12.5">• Even when warm, gigabytes of artifacts get copied byte-by-byte</text>
+  <text x="48" y="400" fill="#9E3B28" font-family="'Plus Jakarta Sans', sans-serif" font-size="12.5" font-weight="700">• Result: 11 GB of redundant SSD writes + cold SDK module rebuilds</text>
+
+  <!-- RIGHT PANEL -->
+  <rect x="526" y="84" width="486" height="360" rx="10" fill="#FFF9F7" stroke="#111110" stroke-width="1.5"/>
+  <rect x="546" y="102" width="184" height="24" rx="12" fill="#D9381E"/>
+  <text x="638" y="118" text-anchor="middle" fill="#FAF9F6" font-family="'Plus Jakarta Sans', sans-serif" font-size="11.5" font-weight="700">HyperSwiftBuild Way</text>
+  <text x="546" y="150" fill="#111110" font-family="'Plus Jakarta Sans', sans-serif" font-size="15" font-weight="700">"Keep the vault outside; project instant zero-copy pointers"</text>
+
+  <rect x="546" y="170" width="168" height="150" rx="8" fill="#FAF9F6" stroke="#111110" stroke-width="1.2"/>
+  <text x="630" y="194" text-anchor="middle" fill="#111110" font-family="'IBM Plex Mono', monospace" font-size="11.5" font-weight="700">Fresh DerivedData/</text>
+  <text x="630" y="212" text-anchor="middle" fill="#747068" font-family="'Plus Jakarta Sans', sans-serif" font-size="10.5">(Wipe anytime!)</text>
+  <rect x="564" y="228" width="132" height="72" rx="6" fill="#FFF5F2" stroke="#D9381E" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="630" y="258" text-anchor="middle" fill="#D9381E" font-family="'Plus Jakarta Sans', sans-serif" font-size="11.5" font-weight="700">Zero-Copy Linked!</text>
+  <text x="630" y="278" text-anchor="middle" fill="#111110" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">2.33 ms · 0 Bytes</text>
+
+  <path d="M 804 245 L 722 245" stroke="#D9381E" stroke-width="2.5"/>
+  <polygon points="716,245 726,239 726,251" fill="#D9381E"/>
+  <rect x="726" y="214" width="72" height="22" rx="4" fill="#111110"/>
+  <text x="762" y="229" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="9.5" font-weight="600">clonefile</text>
+  <text x="762" y="264" text-anchor="middle" fill="#D9381E" font-family="'Plus Jakarta Sans', sans-serif" font-size="10" font-weight="700">Pointer only</text>
+
+  <rect x="806" y="170" width="186" height="150" rx="8" fill="#111110"/>
+  <line x1="806" y1="173" x2="992" y2="173" stroke="#D9381E" stroke-width="4"/>
+  <text x="899" y="196" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="11.5" font-weight="700">~/.hyperbuild Vault</text>
+  <rect x="820" y="208" width="158" height="28" rx="4" fill="#252422"/>
+  <text x="899" y="226" text-anchor="middle" fill="#F4F2ED" font-family="'Plus Jakarta Sans', sans-serif" font-size="11">L1 LLVM &amp; Asset CAS</text>
+  <rect x="820" y="242" width="158" height="28" rx="4" fill="#252422"/>
+  <text x="899" y="260" text-anchor="middle" fill="#F4F2ED" font-family="'Plus Jakarta Sans', sans-serif" font-size="11">Prebuilt SDK Modules</text>
+  <rect x="820" y="276" width="158" height="28" rx="4" fill="#252422"/>
+  <text x="899" y="294" text-anchor="middle" fill="#F4F2ED" font-family="'Plus Jakarta Sans', sans-serif" font-size="11">SDK StatCache Pool</text>
+
+  <text x="546" y="352" fill="#111110" font-family="'Plus Jakarta Sans', sans-serif" font-size="12.5">• <tspan font-weight="700">Wipe DerivedData ten times a day</tspan> — your cache vault stays 100% intact</text>
+  <text x="546" y="376" fill="#111110" font-family="'Plus Jakarta Sans', sans-serif" font-size="12.5">• APFS <tspan font-family="'IBM Plex Mono', monospace" font-size="11.5">clonefile(2)</tspan> &amp; <tspan font-family="'IBM Plex Mono', monospace" font-size="11.5">mmap</tspan> project filesystem pointers with zero byte copying</text>
+  <text x="546" y="400" fill="#D9381E" font-family="'Plus Jakarta Sans', sans-serif" font-size="12.5" font-weight="700">• Full multi-GB workspace clones finish in 2.33 ms with 0 extra disk usage!</text>
+</svg>

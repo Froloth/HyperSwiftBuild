@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 540" width="1040" height="540" fill="none">
+  <rect width="1040" height="540" rx="12" fill="#FAF9F6"/>
+  <rect x="1" y="1" width="1038" height="538" rx="11" stroke="#111110" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <rect x="1" y="1" width="1038" height="68" rx="11" fill="#111110"/>
+  <rect x="1" y="56" width="1038" height="13" fill="#111110"/>
+  <rect x="28" y="24" width="10" height="10" fill="#D9381E"/>
+  <text x="48" y="34" fill="#FAF9F6" font-family="Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif" font-size="17" font-weight="700">왜 단순히 '컴파일 캐시'만 켜면 여전히 느릴까? — 15분 05초가 3분 54초로 줄어드는 과정</text>
+  <text x="48" y="54" fill="#A8A49B" font-family="'IBM Plex Mono', 'SF Mono', Menlo, monospace" font-size="11.5">334개 타겟 대규모 iOS 앱 클린 아카이브(rm -rf DerivedData) 실측 타임라인 비교</text>
+
+  <!-- Scale Ruler -->
+  <text x="36" y="100" fill="#6E6B63" font-family="Pretendard, -apple-system, sans-serif" font-size="12" font-weight="600">빌드 방식</text>
+  <line x1="250" y1="108" x2="900" y2="108" stroke="#D5D0C6" stroke-width="1"/>
+  <g fill="#747068" font-family="'IBM Plex Mono', monospace" font-size="11">
+    <text x="250" y="98">0분</text>
+    <text x="380" y="98" text-anchor="middle">3분</text>
+    <text x="510" y="98" text-anchor="middle">6분</text>
+    <text x="640" y="98" text-anchor="middle">9분</text>
+    <text x="770" y="98" text-anchor="middle">12분</text>
+    <text x="900" y="98" text-anchor="end">15분+</text>
+  </g>
+  <g stroke="#EAE7DF" stroke-width="1" stroke-dasharray="4 4">
+    <line x1="250" y1="108" x2="250" y2="412"/>
+    <line x1="380" y1="108" x2="380" y2="412"/>
+    <line x1="510" y1="108" x2="510" y2="412"/>
+    <line x1="640" y1="108" x2="640" y2="412"/>
+    <line x1="770" y1="108" x2="770" y2="412"/>
+    <line x1="900" y1="108" x2="900" y2="412"/>
+  </g>
+
+  <!-- ROW 1: Vanilla Xcode (904.83s = ~650px) -->
+  <text x="36" y="146" fill="#111110" font-family="Pretendard, -apple-system, sans-serif" font-size="14.5" font-weight="700">1. 순정 Xcode 클린 빌드</text>
+  <text x="36" y="166" fill="#747068" font-family="Pretendard, -apple-system, sans-serif" font-size="12">매번 모든 걸 처음부터 다시 계산</text>
+
+  <!-- Segmented Bar 1 -->
+  <rect x="250" y="128" width="215" height="46" rx="4" fill="#4A4843"/>
+  <text x="357" y="148" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="600">Swift · Obj-C 맨땅 컴파일</text>
+  <text x="357" y="164" text-anchor="middle" fill="#D5D0C6" font-family="'IBM Plex Mono', monospace" font-size="10">18코어 풀가동 과열</text>
+
+  <rect x="467" y="128" width="255" height="46" rx="4" fill="#7A3E32"/>
+  <text x="594" y="148" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="700">외길 작업 줄 세우기 (481초!)</text>
+  <text x="594" y="164" text-anchor="middle" fill="#F5CFC7" font-family="'IBM Plex Mono', monospace" font-size="10">1코어만 일하고 17코어는 대기</text>
+
+  <rect x="724" y="128" width="82" height="46" rx="4" fill="#6E6B63"/>
+  <text x="765" y="148" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11" font-weight="600">에셋·XIB</text>
+  <text x="765" y="164" text-anchor="middle" fill="#EAE7DF" font-family="'IBM Plex Mono', monospace" font-size="10">106초</text>
+
+  <rect x="808" y="128" width="92" height="46" rx="4" fill="#A8A49B"/>
+  <text x="854" y="148" text-anchor="middle" fill="#111110" font-family="Pretendard, sans-serif" font-size="11" font-weight="600">링킹·패키징</text>
+  <text x="854" y="164" text-anchor="middle" fill="#3A3834" font-family="'IBM Plex Mono', monospace" font-size="10">dSYM 생성</text>
+
+  <text x="1008" y="149" text-anchor="end" fill="#4A4843" font-family="'IBM Plex Mono', monospace" font-size="16" font-weight="700">15분 05초</text>
+  <text x="1008" y="167" text-anchor="end" fill="#747068" font-family="'IBM Plex Mono', monospace" font-size="11">904.8초 (기준)</text>
+
+  <line x1="36" y1="198" x2="1008" y2="198" stroke="#EAE7DF" stroke-width="1"/>
+
+  <!-- ROW 2: Naive Compiler Cache Only (690.97s = ~496px) -->
+  <text x="36" y="238" fill="#111110" font-family="Pretendard, -apple-system, sans-serif" font-size="14.5" font-weight="700">2. 단순 컴파일 캐시만 켰을 때</text>
+  <text x="36" y="258" fill="#747068" font-family="Pretendard, -apple-system, sans-serif" font-size="12">코드 컴파일은 줄었지만 숨은 병목 폭발</text>
+
+  <rect x="250" y="220" width="76" height="46" rx="4" fill="#8A867D"/>
+  <text x="288" y="240" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="10.5" font-weight="600">11GB 복사</text>
+  <text x="288" y="256" text-anchor="middle" fill="#EAE7DF" font-family="'IBM Plex Mono', monospace" font-size="9.5">디스크 병목</text>
+
+  <rect x="328" y="220" width="255" height="46" rx="4" fill="#9E3B28"/>
+  <text x="455" y="240" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="700">여전히 남은 481초 외길 정체!</text>
+  <text x="455" y="256" text-anchor="middle" fill="#FADCD5" font-family="'IBM Plex Mono', monospace" font-size="10">SwiftDriverJobDiscovery 병목</text>
+
+  <rect x="585" y="220" width="74" height="46" rx="4" fill="#6E6B63"/>
+  <text x="622" y="240" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="10.5" font-weight="600">에셋 무캐시</text>
+  <text x="622" y="256" text-anchor="middle" fill="#EAE7DF" font-family="'IBM Plex Mono', monospace" font-size="9.5">82.5초 그대로</text>
+
+  <rect x="661" y="220" width="85" height="46" rx="4" fill="#A8A49B"/>
+  <text x="703" y="240" text-anchor="middle" fill="#111110" font-family="Pretendard, sans-serif" font-size="11" font-weight="600">링킹·패키징</text>
+  <text x="703" y="256" text-anchor="middle" fill="#3A3834" font-family="'IBM Plex Mono', monospace" font-size="10">dSYM 생성</text>
+
+  <text x="1008" y="241" text-anchor="end" fill="#4A4843" font-family="'IBM Plex Mono', monospace" font-size="16" font-weight="700">11분 31초</text>
+  <text x="1008" y="259" text-anchor="end" fill="#9E3B28" font-family="'IBM Plex Mono', monospace" font-size="11">겨우 -23.6% 단축</text>
+
+  <line x1="36" y1="292" x2="1008" y2="292" stroke="#EAE7DF" stroke-width="1"/>
+
+  <!-- ROW 3: HyperSwiftBuild (234.47s = ~168px) -->
+  <rect x="24" y="304" width="992" height="94" rx="8" fill="#FFF5F2" stroke="#D9381E" stroke-width="1.5"/>
+  <text x="40" y="338" fill="#D9381E" font-family="Pretendard, -apple-system, sans-serif" font-size="15" font-weight="800">3. HyperSwiftBuild</text>
+  <text x="40" y="358" fill="#111110" font-family="Pretendard, -apple-system, sans-serif" font-size="12" font-weight="600">6가지 병목을 한꺼번에 제거</text>
+  <text x="40" y="376" fill="#747068" font-family="'IBM Plex Mono', monospace" font-size="10.5">프로젝트 수정 0줄</text>
+
+  <rect x="250" y="322" width="38" height="52" rx="4" fill="#D9381E"/>
+  <text x="269" y="345" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="10" font-weight="700">CAS</text>
+  <text x="269" y="361" text-anchor="middle" fill="#FADCD5" font-family="'IBM Plex Mono', monospace" font-size="9">0초대</text>
+
+  <rect x="290" y="322" width="128" height="52" rx="4" fill="#111110"/>
+  <text x="354" y="344" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="600">최종 링킹 + 아카이브</text>
+  <text x="354" y="361" text-anchor="middle" fill="#A8A49B" font-family="'IBM Plex Mono', monospace" font-size="10">꼭 필요한 포장 작업만 수행</text>
+
+  <!-- Eliminated callout arrow -->
+  <line x1="430" y1="348" x2="882" y2="348" stroke="#D9381E" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <rect x="478" y="330" width="356" height="36" rx="18" fill="#FAF9F6" stroke="#D9381E" stroke-width="1.2"/>
+  <text x="656" y="353" text-anchor="middle" fill="#D9381E" font-family="Pretendard, sans-serif" font-size="12.5" font-weight="700">사라진 대기 시간: 11분 11초 통째로 증발 (-74.1%)</text>
+
+  <text x="1000" y="344" text-anchor="end" fill="#D9381E" font-family="'IBM Plex Mono', monospace" font-size="19" font-weight="800">3분 54초!</text>
+  <text x="1000" y="365" text-anchor="end" fill="#111110" font-family="'IBM Plex Mono', monospace" font-size="11.5" font-weight="700">3.86배 더 빠름</text>
+
+  <!-- Bottom Takeaway Strip: 4 Human Takeaway Pills -->
+  <rect x="24" y="420" width="992" height="96" rx="8" fill="#F4F2ED" stroke="#D5D0C6"/>
+  <text x="44" y="446" fill="#111110" font-family="Pretendard, sans-serif" font-size="13" font-weight="700">핵심 요약: 양파 껍질처럼 겹쳐 있던 4대 시간 도둑을 동시에 잡았습니다</text>
+
+  <g font-family="Pretendard, sans-serif" font-size="11.5">
+    <rect x="44" y="460" width="228" height="40" rx="6" fill="#FAF9F6" stroke="#D5D0C6"/>
+    <circle cx="62" cy="480" r="9" fill="#D9381E"/>
+    <text x="62" y="484" text-anchor="middle" fill="#FAF9F6" font-size="10" font-weight="700">1</text>
+    <text x="78" y="477" fill="#111110" font-weight="700">외부 금고 + 0바이트 복제</text>
+    <text x="78" y="492" fill="#747068" font-size="10.5">DerivedData 지워도 100% 생존</text>
+
+    <rect x="284" y="460" width="228" height="40" rx="6" fill="#FAF9F6" stroke="#D5D0C6"/>
+    <circle cx="302" cy="480" r="9" fill="#D9381E"/>
+    <text x="302" y="484" text-anchor="middle" fill="#FAF9F6" font-size="10" font-weight="700">2</text>
+    <text x="318" y="477" fill="#111110" font-weight="700">481초 외길 정체 → 0초</text>
+    <text x="318" y="492" fill="#747068" font-size="10.5">병렬 WMO 그래프로 고속도로화</text>
+
+    <rect x="524" y="460" width="228" height="40" rx="6" fill="#FAF9F6" stroke="#D5D0C6"/>
+    <circle cx="542" cy="480" r="9" fill="#D9381E"/>
+    <text x="542" y="484" text-anchor="middle" fill="#FAF9F6" font-size="10" font-weight="700">3</text>
+    <text x="558" y="477" fill="#111110" font-weight="700">이미지·스토리보드까지 캐싱</text>
+    <text x="558" y="492" fill="#747068" font-size="10.5">Assets.car 82.5초 → 1.1초</text>
+
+    <rect x="764" y="460" width="232" height="40" rx="6" fill="#FAF9F6" stroke="#D5D0C6"/>
+    <circle cx="782" cy="480" r="9" fill="#D9381E"/>
+    <text x="782" y="484" text-anchor="middle" fill="#FAF9F6" font-size="10" font-weight="700">4</text>
+    <text x="798" y="477" fill="#111110" font-weight="700">경로 세탁 + 동시 빌드 조율</text>
+    <text x="798" y="492" fill="#747068" font-size="10.5">팀원·CI 간 100% 캐시 공유</text>
+  </g>
+</svg>

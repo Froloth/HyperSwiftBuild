@@ -14,11 +14,16 @@ let package = Package(
         .executable(name: "hyperbuild", targets: ["HyperBuildCLI"]),
         .executable(name: "hyperbuild-actool", targets: ["HyperActoolShim"]),
         .executable(name: "hyperbuild-ibtool", targets: ["HyperIbtoolShim"]),
+        .executable(name: "hyperbuild-swb-service", targets: ["HyperSWBProxy"]),
         .library(name: "HyperCASProtocol", targets: ["HyperCASProtocol"]),
         .library(name: "HyperStorageEngine", targets: ["HyperStorageEngine"]),
         .library(name: "HyperDistributedMesh", targets: ["HyperDistributedMesh"]),
         .library(name: "HyperHostGovernor", targets: ["HyperHostGovernor"]),
-        .library(name: "HyperCASDaemon", targets: ["HyperCASDaemon"])
+        .library(name: "HyperCASDaemon", targets: ["HyperCASDaemon"]),
+        .library(name: "HyperProjectConfig", targets: ["HyperProjectConfig"]),
+        .library(name: "HyperDiagnostics", targets: ["HyperDiagnostics"]),
+        .library(name: "HyperBSPServer", targets: ["HyperBSPServer"]),
+        .library(name: "HyperMCPServer", targets: ["HyperMCPServer"])
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-distributed-actors.git", branch: "main"),
@@ -74,6 +79,38 @@ let package = Package(
                 .product(name: "DistributedCluster", package: "swift-distributed-actors")
             ]
         ),
+        .target(
+            name: "HyperProjectConfig",
+            dependencies: [
+                "HyperCASProtocol"
+            ]
+        ),
+        .target(
+            name: "HyperDiagnostics",
+            dependencies: [
+                "HyperCASProtocol",
+                "HyperStorageEngine",
+                "HyperProjectConfig"
+            ]
+        ),
+        .target(
+            name: "HyperBSPServer",
+            dependencies: [
+                "HyperCASProtocol",
+                "HyperHostGovernor",
+                "HyperProjectConfig"
+            ]
+        ),
+        .target(
+            name: "HyperMCPServer",
+            dependencies: [
+                "HyperCASProtocol",
+                "HyperStorageEngine",
+                "HyperHostGovernor",
+                "HyperProjectConfig",
+                "HyperDiagnostics"
+            ]
+        ),
         .executableTarget(
             name: "HyperActoolShim",
             dependencies: [
@@ -89,13 +126,26 @@ let package = Package(
             ]
         ),
         .executableTarget(
+            name: "HyperSWBProxy",
+            dependencies: [
+                "HyperCASProtocol",
+                "HyperStorageEngine",
+                "HyperProjectConfig",
+                "HyperDiagnostics"
+            ]
+        ),
+        .executableTarget(
             name: "HyperBuildCLI",
             dependencies: [
                 "HyperCASProtocol",
                 "HyperStorageEngine",
                 "HyperDistributedMesh",
                 "HyperHostGovernor",
-                "HyperCASDaemon"
+                "HyperCASDaemon",
+                "HyperProjectConfig",
+                "HyperDiagnostics",
+                "HyperBSPServer",
+                "HyperMCPServer"
             ]
         ),
         .testTarget(
@@ -106,6 +156,10 @@ let package = Package(
                 "HyperDistributedMesh",
                 "HyperHostGovernor",
                 "HyperCASDaemon",
+                "HyperProjectConfig",
+                "HyperDiagnostics",
+                "HyperBSPServer",
+                "HyperMCPServer",
                 .product(name: "DistributedCluster", package: "swift-distributed-actors")
             ]
         )

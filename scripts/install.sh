@@ -33,20 +33,22 @@ echo "Downloading HyperSwiftBuild ${TAG} from ${DOWNLOAD_URL}..."
 curl -fsSL "$DOWNLOAD_URL" -o "$TMP_DIR/$TARBALL"
 tar -xzf "$TMP_DIR/$TARBALL" -C "$TMP_DIR"
 
+BINARIES=("hyperbuild" "hyperbuild-actool" "hyperbuild-ibtool" "hyperbuild-swb-service")
+
 if [[ -w "$INSTALL_DIR" ]]; then
-  install -m 0755 "$TMP_DIR/bin/hyperbuild" "$INSTALL_DIR/hyperbuild"
-  install -m 0755 "$TMP_DIR/bin/hyperbuild-actool" "$INSTALL_DIR/hyperbuild-actool"
-  if [[ -f "$TMP_DIR/bin/hyperbuild-ibtool" ]]; then
-    install -m 0755 "$TMP_DIR/bin/hyperbuild-ibtool" "$INSTALL_DIR/hyperbuild-ibtool"
-  fi
+  for bin in "${BINARIES[@]}"; do
+    if [[ -f "$TMP_DIR/bin/$bin" ]]; then
+      install -m 0755 "$TMP_DIR/bin/$bin" "$INSTALL_DIR/$bin"
+    fi
+  done
 else
   echo "Installing to ${INSTALL_DIR} (requires sudo)..."
   sudo mkdir -p "$INSTALL_DIR"
-  sudo install -m 0755 "$TMP_DIR/bin/hyperbuild" "$INSTALL_DIR/hyperbuild"
-  sudo install -m 0755 "$TMP_DIR/bin/hyperbuild-actool" "$INSTALL_DIR/hyperbuild-actool"
-  if [[ -f "$TMP_DIR/bin/hyperbuild-ibtool" ]]; then
-    sudo install -m 0755 "$TMP_DIR/bin/hyperbuild-ibtool" "$INSTALL_DIR/hyperbuild-ibtool"
-  fi
+  for bin in "${BINARIES[@]}"; do
+    if [[ -f "$TMP_DIR/bin/$bin" ]]; then
+      sudo install -m 0755 "$TMP_DIR/bin/$bin" "$INSTALL_DIR/$bin"
+    fi
+  done
 fi
 
 echo "Installed:"

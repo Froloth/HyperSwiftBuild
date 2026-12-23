@@ -26,14 +26,16 @@
           <span></span><span></span><span></span>
         </span>
         <span class="wordmark-title">HyperSwiftBuild</span>
-        <span class="wordmark-ver">0.3.0</span>
+        <span class="wordmark-ver">0.4.0</span>
       </a>
 
       <nav class="site-nav" aria-label="Primary">
-        <a href="#telemetry" data-en="Phase Breakdown" data-ko="단계별 단축량">Phase Breakdown</a>
-        <a href="#anatomy" data-en="Anatomy" data-ko="시스템 해부">Anatomy</a>
-        <a href="#economics" data-en="Fleet Sizing" data-ko="인프라 산출">Fleet Sizing</a>
-        <a href="#rollout" data-en="Deployment" data-ko="배포 매뉴얼">Deployment</a>
+        <a href="#how-it-works" data-en="How It Works" data-ko="그림으로 보는 원리">How It Works</a>
+        <a href="#telemetry" data-en="Phase Breakdown" data-ko="단계별 성적표">Phase Breakdown</a>
+        <a href="#anatomy" data-en="Under the Hood" data-ko="코드 해부">Under the Hood</a>
+        <a href="#integrations" data-en="IDEs &amp; AI Agents" data-ko="IDE · 에이전트">IDEs &amp; AI Agents</a>
+        <a href="#economics" data-en="Fleet Sizing" data-ko="장비 절감 계산">Fleet Sizing</a>
+        <a href="#rollout" data-en="Rollout &amp; Wiki" data-ko="도입 &amp; 사내 위키">Rollout &amp; Wiki</a>
       </nav>
 
       <div class="masthead-tools">
@@ -68,8 +70,8 @@
               <span class="en-only">15m 05s clean archives, finished in <em class="serif-italic">3m 54s.</em></span>
               <span class="ko-only">15분 05초 걸리던 클린 아카이브,<br><span class="ko-vermilion">3분 54초</span> 만에 끝납니다.</span>
             </h1>
-            <p class="editorial-dek" data-en="Prepend hyperbuild build -- to your existing xcodebuild command. Persistent L1 LLVM CAS outside DerivedData, WMO task-graph acceleration, actool/ibtool caching, and APFS clonefile(2) eliminate 74.1% of 334-target Release archive wall-clock time with zero project changes." data-ko="기존 xcodebuild 명령 앞에 hyperbuild build -- 만 붙이면 됩니다. DerivedData 외부 영속 L1 LLVM CAS, 단일 스레드 탐색 병목(481초)을 제거하는 WMO 그래프 가속, actool/ibtool 통합 캐시가 결합되어 334개 타겟 Release 클린 아카이브 시간을 74.1%(3.86배) 도려냅니다.">
-              Prepend hyperbuild build -- to your existing xcodebuild command. Persistent L1 LLVM CAS outside DerivedData, WMO task-graph acceleration, actool/ibtool caching, and APFS clonefile(2) eliminate 74.1% of 334-target Release archive wall-clock time with zero project changes.
+            <p class="editorial-dek" data-en="Just put hyperbuild build -- in front of your existing xcodebuild command. With zero project edits, an external cache vault that survives rm -rf DerivedData, a parallel module highway, and asset caching cut 334-target Release archives by 74.1% (3.86x faster)." data-ko="평소 쓰던 xcodebuild 앞에 hyperbuild build -- 만 붙이면 끝납니다. 프로젝트 파일은 한 줄도 안 건드리고, DerivedData를 지워도 살아남는 외부 금고와 8분짜리 외길 정체를 없애는 다차선 그래프, 아이콘·스토리보드 통합 캐시로 334개 타겟 앱의 클린 아카이브를 74.1%(3.86배) 앞당깁니다.">
+              Just put hyperbuild build -- in front of your existing xcodebuild command. With zero project edits, an external cache vault that survives rm -rf DerivedData, a parallel module highway, and asset caching cut 334-target Release archives by 74.1% (3.86x faster).
             </p>
           </div>
 
@@ -90,11 +92,11 @@
 
             <div class="hero-links-row">
               <a class="action-solid" href="https://github.com/Froloth/HyperSwiftBuild/releases/latest" target="_blank" rel="noopener">
-                <span data-en="Download v0.3.0 (macOS arm64)" data-ko="v0.3.0 바이너리 다운로드 (arm64)">Download v0.3.0 (macOS arm64)</span>
+                <span data-en="Download v0.4.0 (macOS arm64)" data-ko="v0.4.0 바이너리 다운로드 (arm64)">Download v0.4.0 (macOS arm64)</span>
                 <span aria-hidden="true">&#8594;</span>
               </a>
-              <a class="action-plain" href="#telemetry">
-                <span data-en="See phase-by-phase CPU savings" data-ko="컴파일 단계별 단축 내역 보기">See phase-by-phase CPU savings</span>
+              <a class="action-plain" href="#how-it-works">
+                <span data-en="See how it works in pictures" data-ko="그림으로 3분 만에 원리 이해하기">See how it works in pictures</span>
               </a>
             </div>
           </div>
@@ -220,6 +222,186 @@
             <div><span class="tf-k" data-en="ACTION CACHE HIT RATE" data-ko="액션 캐시 적중률">ACTION CACHE HIT RATE</span> <strong id="hero-hit-label">5,148 / 5,148 (100.0%)</strong></div>
             <div><span class="tf-k" data-en="APFS WORKSPACE CLONE" data-ko="APFS 워크스페이스 복제">APFS WORKSPACE CLONE</span> <strong>2.33 ms</strong></div>
             <div><span class="tf-k" data-en="HOST HARDWARE" data-ko="측정 하드웨어">HOST HARDWARE</span> <strong>18-Core Apple Silicon · Xcode 27.3</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAPTER I-B: Visual Illustrated Storyboard (How 15m 05s Drops to 3m 54s) -->
+    <section class="paper-section section-top-rule" id="how-it-works">
+      <div class="frame">
+        <div class="editorial-header">
+          <div class="index-mark-ink">FIG. 01-B - VISUAL WALKTHROUGH IN PLAIN HUMAN LANGUAGE</div>
+          <div class="editorial-header-grid">
+            <h2 data-en="How a 15-minute clean build actually drops to 3 minutes 54 seconds." data-ko="어떻게 15분짜리 클린 빌드가 3분 54초로 줄어드나요?">How a 15-minute clean build actually drops to 3 minutes 54 seconds.</h2>
+            <p data-en="When we first flipped on a naive compiler cache alone, our 15m 05s build only dropped to 11m 31s. Why? Because Xcode build time is stacked like an onion: the moment code compiles shrink, hidden single-core queues and uncached assets take over. Here is how HyperSwiftBuild peels away all six layers at once." data-ko="처음에 단순히 '컴파일 캐시' 옵션만 켰을 때는 15분 05초짜리 빌드가 11분 31초로 줄어드는 데 그쳤습니다. 코드 컴파일이 빨라지자마자 뒤에 숨어 있던 8분짜리 외길 탐색과 이미지 에셋 압축이 새로운 병목으로 떠올랐기 때문입니다. 양파 껍질처럼 겹쳐 있던 6가지 시간 도둑을 어떻게 한꺼번에 잡았는지 그림으로 살펴보세요.">
+              When we first flipped on a naive compiler cache alone, our 15m 05s build only dropped to 11m 31s. Why? Because Xcode build time is stacked like an onion: the moment code compiles shrink, hidden single-core queues and uncached assets take over. Here is how HyperSwiftBuild peels away all six layers at once.
+            </p>
+          </div>
+        </div>
+
+        <!-- Hero Editorial Cutaway Illustration + 4 Concept Cards -->
+        <div class="visual-lead-plate">
+          <figure class="illo-hero-figure">
+            <img src="assets/illustrations/pipeline-before-after.jpg" alt="Editorial cutaway illustration of an overheating single-file build queue passing through a vermilion cache vault into smooth parallel assembly lanes" loading="lazy">
+            <figcaption data-en="Left: 19,954 raw source &amp; asset tasks jamming in a single-lane bottleneck. Center: HyperSwiftBuild's external vault &amp; path normalizer. Right: pre-built blocks gliding across parallel lanes straight into the final app bundle." data-ko="왼쪽: 약 2만 개의 코드와 리소스가 좁은 1차선 입구에 몰려 과열되는 기존 빌드. 가운데: 외부 영속 금고와 경로 세탁기. 오른쪽: 이미 구워둔 블록들을 포인터만 연결해 다차선으로 매끄럽게 조립하는 모습.">
+              Left: 19,954 raw source &amp; asset tasks jamming in a single-lane bottleneck. Center: HyperSwiftBuild's external vault &amp; path normalizer. Right: pre-built blocks gliding across parallel lanes straight into the final app bundle.
+            </figcaption>
+          </figure>
+        </div>
+
+        <!-- Master Timeline Diagram (01) -->
+        <div class="story-diagram-card">
+          <div class="story-card-meta">
+            <span class="story-badge" data-en="THE BIG PICTURE" data-ko="전체 큰 그림">THE BIG PICTURE</span>
+            <h3 data-en="Why a compiler cache alone stalls at 11m 31s — and how we reach 3m 54s" data-ko="단순 캐시가 11분 31초에서 멈추는 이유와 3분 54초로 내려가는 비결">Why a compiler cache alone stalls at 11m 31s — and how we reach 3m 54s</h3>
+            <p data-en="Compare the three bars below: removing Swift/Clang compile time is only step one. Eliminating the 11 GB disk copy, the 481-second single-core job queue, and the 82.5-second asset repack is what unlocks the 74.1% speedup." data-ko="아래 세 줄을 비교해 보세요. 코드 컴파일을 줄이는 건 시작일 뿐입니다. 11GB 디스크 재복사, 481초 동안 코어 1개만 일하던 외길 줄 세우기, 그리고 캐시 안 되던 82.5초짜리 이미지 압축까지 함께 없애야 비로소 3분대에 도착합니다.">
+              Compare the three bars below: removing Swift/Clang compile time is only step one. Eliminating the 11 GB disk copy, the 481-second single-core job queue, and the 82.5-second asset repack is what unlocks the 74.1% speedup.
+            </p>
+          </div>
+          <div class="story-svg-wrap">
+            <img class="en-only" src="assets/diagrams/01-onion-bottlenecks-en.svg" alt="Timeline comparing 15m 05s Vanilla Xcode vs 11m 31s Naive Cache vs 3m 54s HyperSwiftBuild" loading="lazy">
+            <img class="ko-only" src="assets/diagrams/01-onion-bottlenecks-ko.svg" alt="순정 15분 05초 vs 단순 캐시 11분 31초 vs HyperSwiftBuild 3분 54초 타임라인 도식" loading="lazy">
+          </div>
+        </div>
+
+        <!-- 3 Editorial Concept Illustrations Trio -->
+        <div class="illo-trio-grid">
+          <article class="illo-card">
+            <div class="illo-img-box">
+              <img src="assets/illustrations/vault-zerocopy.jpg" alt="Sweeping temporary workspace room clean while external vault projects zero-copy pointer beams" loading="lazy">
+            </div>
+            <div class="illo-body">
+              <span class="illo-step">PRINCIPLE 01</span>
+              <h4 data-en="Clean the room without throwing out the safe" data-ko="방을 치운다고 금고까지 버리지 마세요">Clean the room without throwing out the safe</h4>
+              <p data-en="Wiping DerivedData never touches your ~/.hyperbuild vault. APFS clonefile(2) links finished blocks in 2.33 ms without copying bytes." data-ko="DerivedData를 하루 열 번 날려도 바깥의 ~/.hyperbuild 금고는 멀쩡합니다. 꺼내올 때도 복사 대신 포인터만 2.33ms 만에 연결합니다.">
+                Wiping DerivedData never touches your ~/.hyperbuild vault. APFS clonefile(2) links finished blocks in 2.33 ms without copying bytes.
+              </p>
+            </div>
+          </article>
+
+          <article class="illo-card">
+            <div class="illo-img-box">
+              <img src="assets/illustrations/path-washer-stamp.jpg" alt="Three computers feeding different tangled ribbons into a stamping press producing identical interlocking tiles" loading="lazy">
+            </div>
+            <div class="illo-body">
+              <span class="illo-step">PRINCIPLE 04</span>
+              <h4 data-en="Scrub different folder names into one fingerprint" data-ko="폴더 이름이 제각각이어도 똑같은 지문으로">Scrub different folder names into one fingerprint</h4>
+              <p data-en="Whether a file lives in /Users/alice or /tmp/ci-slot-2, hidden symlinks are unwrapped and stamped as /^ws so every Mac hits 100%." data-ko="내 맥북(/Users/minsu)이든 CI 서버(/tmp/runner)든 숨은 심볼릭 링크를 풀어 /^ws 표준 별명으로 통일해 100% 캐시가 맞습니다.">
+                Whether a file lives in /Users/alice or /tmp/ci-slot-2, hidden symlinks are unwrapped and stamped as /^ws so every Mac hits 100%.
+              </p>
+            </div>
+          </article>
+
+          <article class="illo-card">
+            <div class="illo-img-box">
+              <img src="assets/illustrations/fleet-mesh-governor.jpg" alt="Three balanced Mac servers merging into one central hub tower and serving laptops through a protective shield valve" loading="lazy">
+            </div>
+            <div class="illo-body">
+              <span class="illo-step">PRINCIPLES 05 &amp; 06</span>
+              <h4 data-en="Cook once in CI, serve safely to every laptop" data-ko="서버는 한 번만 굽고, 팀원은 안전하게 받아 씁니다">Cook once in CI, serve safely to every laptop</h4>
+              <p data-en="Parallel runners merge duplicate work via Singleflight, RAM budgets prevent swap, and Read-Only keys keep local edits from polluting the hub." data-ko="동시에 도는 서버끼리 중복 컴파일을 합치고, 메모리 신호등으로 스왑을 막으며, 읽기 전용 열쇠로 팀 캐시 오염을 차단합니다.">
+                Parallel runners merge duplicate work via Singleflight, RAM budgets prevent swap, and Read-Only keys keep local edits from polluting the hub.
+              </p>
+            </div>
+          </article>
+        </div>
+
+        <!-- Step-by-Step Illustrated SVG Plates (02 to 06) -->
+        <div class="story-plates-stack">
+          <div class="story-diagram-card">
+            <div class="story-card-meta">
+              <span class="story-badge" data-en="STEP 01 · EXTERNAL VAULT &amp; ZERO-COPY" data-ko="원리 01 · 외부 금고와 0바이트 포인터 복제">STEP 01 · EXTERNAL VAULT &amp; ZERO-COPY</span>
+              <h3 data-en="Surviving rm -rf DerivedData with zero SSD copy overhead" data-ko="DerivedData를 삭제해도 100% 살아남고, 복사 없이 이름표만 연결합니다">Surviving rm -rf DerivedData with zero SSD copy overhead</h3>
+              <p data-en="Xcode traps caches and Apple SDK modules inside DerivedData, so every clean build resets to zero. Moving them into ~/.hyperbuild and using APFS clonefile(2) pointers restores gigabytes in milliseconds." data-ko="기본 Xcode는 캐시와 iOS SDK 모듈을 모두 DerivedData 안에 가둬두기 때문에 폴더를 지우는 순간 모든 게 리셋됩니다. 금고를 바깥으로 빼고 APFS 포인터 복제를 쓰면 수 기가바이트 복원도 눈 깜짝할 새 끝납니다.">
+                Xcode traps caches and Apple SDK modules inside DerivedData, so every clean build resets to zero. Moving them into ~/.hyperbuild and using APFS clonefile(2) pointers restores gigabytes in milliseconds.
+              </p>
+            </div>
+            <div class="story-svg-wrap">
+              <img class="en-only" src="assets/diagrams/02-vault-and-zerocopy-en.svg" alt="External ~/.hyperbuild vault and APFS zero-copy diagram" loading="lazy">
+              <img class="ko-only" src="assets/diagrams/02-vault-and-zerocopy-ko.svg" alt="외부 ~/.hyperbuild 금고와 APFS 제로카피 도식" loading="lazy">
+            </div>
+          </div>
+
+          <div class="story-diagram-card">
+            <div class="story-card-meta">
+              <span class="story-badge" data-en="STEPS 02 &amp; 03 · WMO HIGHWAY &amp; ASSET CAS" data-ko="원리 02 &amp; 03 · 8분 외길 정체 해체 + 에셋 캐싱">STEPS 02 &amp; 03 · WMO HIGHWAY &amp; ASSET CAS</span>
+              <h3 data-en="Waking up 17 idle CPU cores and cutting Assets.car from 82.5s to 1.1s" data-ko="놀고 있던 17개 코어를 깨우고, 82.5초 걸리던 아이콘 압축을 1.1초로 줄입니다">Waking up 17 idle CPU cores and cutting Assets.car from 82.5s to 1.1s</h3>
+              <p data-en="Per-file builds bottleneck on a 481-second single-thread dependency scan, and Xcode ignores resources completely. Parallel WMO lanes erase the queue wait while actool/ibtool shims cache icons and storyboards." data-ko="파일 2만 개를 낱개로 빌드하면 코어 1개가 8분 동안 순서표를 짜느라 나머지 코어가 놉니다. 병렬 모듈 고속도로로 줄 세우기 시간을 0초로 만들고, 코드 뒤에 숨어 있던 무거운 이미지·스토리보드까지 함께 캐싱합니다.">
+                Per-file builds bottleneck on a 481-second single-thread dependency scan, and Xcode ignores resources completely. Parallel WMO lanes erase the queue wait while actool/ibtool shims cache icons and storyboards.
+              </p>
+            </div>
+            <div class="story-svg-wrap">
+              <img class="en-only" src="assets/diagrams/03-wmo-highway-and-assets-en.svg" alt="Parallel WMO module highway and Assets.car CAS caching diagram" loading="lazy">
+              <img class="ko-only" src="assets/diagrams/03-wmo-highway-and-assets-ko.svg" alt="병렬 WMO 다차선 고속도로 및 Assets.car 에셋 캐싱 도식" loading="lazy">
+            </div>
+          </div>
+
+          <div class="story-diagram-card">
+            <div class="story-card-meta">
+              <span class="story-badge" data-en="STEP 04 · THE PATH WASHER" data-ko="원리 04 · 머신 독립적 경로 세탁기">STEP 04 · THE PATH WASHER</span>
+              <h3 data-en="Why CI caches hit 100.0% on every developer's MacBook over home Wi-Fi" data-ko="CI 서버가 구운 캐시가 재택근무 중인 내 맥북에서도 100.0% 맞는 이유">Why CI caches hit 100.0% on every developer's MacBook over home Wi-Fi</h3>
+              <p data-en="Compilers care about exact folder strings, and macOS /tmp -> /private/tmp symlinks quietly break naive setups. Resolving realpath upfront and mapping to /^ws, /^dd, and /^objroot makes every machine identical." data-ko="컴파일러는 파일 경로가 한 글자만 달라도 남남처럼 취급하고, macOS의 /tmp 심볼릭 링크 함정까지 겹쳐 캐시가 잘 깨집니다. 빌드 직전 실제 경로를 풀어 /^ws, /^dd 별명으로 통일해 3,649개 작업이 단 한 건도 안 빗나갑니다.">
+                Compilers care about exact folder strings, and macOS /tmp -&gt; /private/tmp symlinks quietly break naive setups. Resolving realpath upfront and mapping to /^ws, /^dd, and /^objroot makes every machine identical.
+              </p>
+            </div>
+            <div class="story-svg-wrap">
+              <img class="en-only" src="assets/diagrams/04-path-washer-en.svg" alt="Path Washer symlink resolution and standard prefix aliases diagram" loading="lazy">
+              <img class="ko-only" src="assets/diagrams/04-path-washer-ko.svg" alt="심볼릭 링크 해결 및 표준 별명 경로 세탁기 도식" loading="lazy">
+            </div>
+          </div>
+
+          <div class="story-diagram-card">
+            <div class="story-card-meta">
+              <span class="story-badge" data-en="STEP 05 · SINGLEFLIGHT &amp; EARLY-CUTOFF" data-ko="원리 05 · 중복 요리 방지 &amp; 재빌드 도미노 차단">STEP 05 · SINGLEFLIGHT &amp; EARLY-CUTOFF</span>
+              <h3 data-en="Stop 3 runners from compiling the same module, and stop print() edits from rebuilding the world" data-ko="서버 3대가 똑같은 모듈을 중복 컴파일하지 않게 막고, 로그 한 줄 수정의 도미노를 끊습니다">Stop 3 runners from compiling the same module, and stop print() edits from rebuilding the world</h3>
+              <p data-en="ActionCoordinator ensures only the first CI runner compiles a new module while peers wait at 0% CPU, and SignatureCutoffScanner checks in 7ms whether an edit actually changed public APIs." data-ko="PR 푸시 순간 동시에 출발한 서버 중 1대만 대표로 컴파일해 헛수고를 없애고, 함수 안쪽 코드만 바뀐 경우 0.007초 만에 공개 API 불변을 판별해 하위 타겟 100개의 연쇄 재빌드를 막아줍니다.">
+                ActionCoordinator ensures only the first CI runner compiles a new module while peers wait at 0% CPU, and SignatureCutoffScanner checks in 7ms whether an edit actually changed public APIs.
+              </p>
+            </div>
+            <div class="story-svg-wrap">
+              <img class="en-only" src="assets/diagrams/05-singleflight-and-cutoff-en.svg" alt="Singleflight coordinator and 7ms Swift API Signature Scanner diagram" loading="lazy">
+              <img class="ko-only" src="assets/diagrams/05-singleflight-and-cutoff-ko.svg" alt="Singleflight 교통정리 및 7ms API 시그니처 판별기 도식" loading="lazy">
+            </div>
+          </div>
+
+          <div class="story-diagram-card">
+            <div class="story-card-meta">
+              <span class="story-badge" data-en="STEP 06 · RAM GOVERNOR &amp; SAFE TEAM HUB" data-ko="원리 06 · 스왑 없는 멀티슬롯 두뇌 &amp; 안전한 팀 허브">STEP 06 · RAM GOVERNOR &amp; SAFE TEAM HUB</span>
+              <h3 data-en="3 simultaneous clean builds on 1 Mac with 0 swap, backed by a poison-proof cache hub" data-ko="Mac 1대에서 빌드 3개를 스왑 0으로 동시에 돌리고, 로컬 실험 코드의 캐시 오염을 막습니다">3 simultaneous clean builds on 1 Mac with 0 swap, backed by a poison-proof cache hub</h3>
+              <p data-en="HostResourceGovernor dynamically divides -jobs across concurrent slots based on live free RAM and thermals, while separated Write/Read keys and 2-tier L1 SSD + L3 NAS storage keep your team cache fast and clean." data-ko="실시간 여유 메모리와 온도를 보고 슬롯마다 스레드를 똑똑하게 나눠줘 Mac 대수를 절반 이하로 줄여줍니다. 또한 쓰기 열쇠(CI 전용)와 읽기 열쇠(팀원 맥북용)를 분리해 캐시 오염 걱정을 없앴습니다.">
+                HostResourceGovernor dynamically divides -jobs across concurrent slots based on live free RAM and thermals, while separated Write/Read keys and 2-tier L1 SSD + L3 NAS storage keep your team cache fast and clean.
+              </p>
+            </div>
+            <div class="story-svg-wrap">
+              <img class="en-only" src="assets/diagrams/06-governor-and-team-hub-en.svg" alt="HostResourceGovernor 3-slot zero-swap scheduler and Read/Write RBAC Hub diagram" loading="lazy">
+              <img class="ko-only" src="assets/diagrams/06-governor-and-team-hub-ko.svg" alt="HostResourceGovernor 스레드 배분 및 사내 캐시 허브 보안 도식" loading="lazy">
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Explorer & Internal Wiki Callout Banner -->
+        <div class="explorer-callout">
+          <div class="explorer-callout-copy">
+            <span class="story-badge" data-en="INTERACTIVE DIAGRAM &amp; TEAM WIKI" data-ko="인터랙티브 탐색기 &amp; 사내 위키 문서">INTERACTIVE DIAGRAM &amp; TEAM WIKI</span>
+            <h3 data-en="Want to zoom through the live dataflow or paste this guide into your company Notion / Confluence?" data-ko="직접 클릭하며 코드 흐름을 따라가 보거나, 사내 노션·컨플루언스 위키에 바로 공유하고 싶으신가요?">Want to zoom through the live dataflow or paste this guide into your company Notion / Confluence?</h3>
+            <p data-en="Open the standalone interactive architecture map (with dark/light themes, guided views, and PNG/SVG export), or grab our ready-to-paste internal wiki handbook." data-ko="다크/라이트 테마와 PNG·SVG 내보내기를 지원하는 인터랙티브 구조도를 열어보거나, 신규 입사자 온보딩과 FAQ까지 정리된 사내 위키 문서를 바로 가져다 쓰세요.">
+              Open the standalone interactive architecture map (with dark/light themes, guided views, and PNG/SVG export), or grab our ready-to-paste internal wiki handbook.
+            </p>
+          </div>
+          <div class="explorer-callout-actions">
+            <a class="action-solid" href="interactive-architecture.html">
+              <span data-en="Open Interactive Diagram" data-ko="인터랙티브 구조도 열기">Open Interactive Diagram</span>
+              <span aria-hidden="true">&#8599;</span>
+            </a>
+            <a class="action-outline en-only" href="https://github.com/Froloth/HyperSwiftBuild/blob/main/wiki/Home.md" target="_blank" rel="noopener">
+              <span>Read Team Wiki Handbook</span>
+              <span aria-hidden="true">&#8599;</span>
+            </a>
+            <a class="action-outline ko-only" href="https://github.com/Froloth/HyperSwiftBuild/blob/main/wiki/Home.ko.md" target="_blank" rel="noopener">
+              <span>한국어 사내 위키 핸드북 보기</span>
+              <span aria-hidden="true">&#8599;</span>
+            </a>
           </div>
         </div>
       </div>
@@ -436,6 +618,14 @@
                 <span data-en="Schedules P/E cores and Unified Memory across concurrent builds, blocks cache poisoning, and evicts cold L1 blobs." data-ko="P/E 코어와 가용 메모리를 감시해 다중 빌드를 스왑 없이 구동하며, Read/Write 토큰 분리와 LRU 자동 정리를 수행합니다.">Schedules P/E cores and Unified Memory across concurrent builds, blocks cache poisoning, and evicts cold L1 blobs.</span>
               </span>
             </button>
+
+            <button type="button" class="chapter-item" data-arch="4">
+              <span class="ch-num">05</span>
+              <span class="ch-body">
+                <strong data-en="Native BSP (sourcekit-lsp) &amp; AI Agent MCP Server" data-ko="네이티브 BSP(sourcekit-lsp) 및 AI 에이전트 MCP 서버">Native BSP (sourcekit-lsp) &amp; AI Agent MCP Server</strong>
+                <span data-en="Unifies Xcode Cmd+B, VS Code/Neovim LSP early-cutoff, and 99% token-compressed diagnostics for AI coding agents." data-ko="Xcode ⌘B 무수정 연동, VS Code·Neovim 자동완성 조기 차단, 그리고 AI 에이전트용 99% 토큰 압축 MCP 도구를 단일 바이너리로 제공합니다.">Unifies Xcode Cmd+B, VS Code/Neovim LSP early-cutoff, and 99% token-compressed diagnostics for AI coding agents.</span>
+              </span>
+            </button>
           </div>
 
           <div class="source-folio">
@@ -446,6 +636,59 @@
             <pre class="folio-pre"><code id="inspector-code"></code></pre>
             <p class="folio-caption" id="inspector-note"></p>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAPTER III-B: Multi-IDE, LSP Editor & AI Agent Ecosystem -->
+    <section class="paper-section section-top-rule" id="integrations">
+      <div class="frame">
+        <div class="editorial-header">
+          <div class="index-mark-ink">FIG. 03-B - MULTI-IDE, LSP EDITOR &amp; AI AGENT ECOSYSTEM (V0.4.0)</div>
+          <div class="editorial-header-grid">
+            <h2 data-en="One shared cache vault across Xcode, Cursor, Neovim, and every AI agent." data-ko="Xcode ⌘B부터 Cursor, Neovim, AI 에이전트까지 단 하나의 금고를 공유합니다.">One shared cache vault across Xcode, Cursor, Neovim, and every AI agent.</h2>
+            <p data-en="Context-aware profiles (ci, ide, agent, preview) automatically keep Jump-to-Definition IndexStores, Debug incremental builds, and SwiftUI Previews intact in your editor — while compressing 50,000-line build logs into 30-line fix-it digests for coding agents." data-ko="호출 주체를 자동 인식하는 맞춤 프로파일(ci / ide / agent / preview) 덕분에 편집기에서는 코드 점프 색인(IndexStore)과 단일 파일 증분 디버깅·SwiftUI Previews를 완벽히 보존하고, AI 에이전트에게는 5만 줄 로그 대신 30줄 이내의 핵심 에러와 Fix-it만 전달합니다.">
+              Context-aware profiles (ci, ide, agent, preview) automatically keep Jump-to-Definition IndexStores, Debug incremental builds, and SwiftUI Previews intact in your editor — while compressing 50,000-line build logs into 30-line fix-it digests for coding agents.
+            </p>
+          </div>
+        </div>
+
+        <div class="surface-grid">
+          <article class="surface-card">
+            <div class="surface-meta">SURFACE 01 · XCODE IDE (⌘B / PREVIEWS SAFE)</div>
+            <h3 data-en="Zero-Touch Global Hook &amp; SWBBuildService Proxy" data-ko="프로젝트 수정 0줄 Xcode ⌘B 가속 &amp; SWB 프록시">Zero-Touch Global Hook &amp; SWBBuildService Proxy</h3>
+            <p data-en="Enable global Dock-launched Xcode acceleration via OverridingXCConfigPath + launchd daemon, or launch via HyperSWBBuildService.bundle so Cmd+B coordinates live CPU/RAM budgets with background AI agents. macOS Keychain auth works without .zshrc exports." data-ko="Dock에서 실행한 Xcode에 프로젝트 수정 없이 글로벌 캐시를 적용하거나, SWBBuildService 프록시로 백그라운드 에이전트와 실시간 RAM·코어 예산을 조율합니다. macOS 키체인 인증으로 GUI 앱 환경변수 유실 문제를 해결했습니다.">
+              Enable global Dock-launched Xcode acceleration via OverridingXCConfigPath + launchd daemon, or launch via HyperSWBBuildService.bundle so Cmd+B coordinates live CPU/RAM budgets with background AI agents. macOS Keychain auth works without .zshrc exports.
+            </p>
+            <code class="surface-cmd">hyperbuild xcode setup --mode global</code>
+          </article>
+
+          <article class="surface-card">
+            <div class="surface-meta">SURFACE 02 · VS CODE · CURSOR · SWEETPAD</div>
+            <h3 data-en="One-Command Workspace Init &amp; Transparent Shim" data-ko="원클릭 워크스페이스 초기화 &amp; SweetPad 투명 심">One-Command Workspace Init &amp; Transparent Shim</h3>
+            <p data-en="Generates .hyperbuild.toml, .vscode/tasks.json ($swiftc problem matcher), and .vscode/mcp.json in one shot. Prepending ~/.hyperbuild/shims accelerates SweetPad, Fastlane, and Tuist transparently while passing metadata queries (-list, -showBuildSettings) straight through." data-ko=".hyperbuild.toml과 VS Code 빌드·테스트 태스크, MCP 설정을 한 번에 생성합니다. 투명 xcodebuild PATH 심을 켜면 SweetPad의 실행 버튼이나 Fastlane, Tuist까지 코드 한 줄 안 고치고 즉시 캐시 금고를 탑니다.">
+              Generates .hyperbuild.toml, .vscode/tasks.json ($swiftc problem matcher), and .vscode/mcp.json in one shot. Prepending ~/.hyperbuild/shims accelerates SweetPad, Fastlane, and Tuist transparently while passing metadata queries (-list, -showBuildSettings) straight through.
+            </p>
+            <code class="surface-cmd">hyperbuild init --all &amp;&amp; hyperbuild shim install</code>
+          </article>
+
+          <article class="surface-card">
+            <div class="surface-meta">SURFACE 03 · NEOVIM · ZED · HELIX (BSP V2.1)</div>
+            <h3 data-en="Built-In Native Swift Server for sourcekit-lsp" data-ko="외부 파이썬 도구 없는 내장 sourcekit-lsp BSP 서버">Built-In Native Swift Server for sourcekit-lsp</h3>
+            <p data-en="No external xcode-build-server Python scripts needed. hyperbuild bsp feeds shared ~/.hyperbuild SDK Explicit Modules and IndexStore paths directly to sourcekit-lsp, using 7ms SignatureCutoffScanner checks to skip downstream target re-prepares on body-only edits." data-ko="별도의 파이썬 xcode-build-server 설치 없이 순수 Swift 내장 BSP 서버가 sourcekit-lsp와 빌드 금고를 하나로 묶습니다. 함수 본문만 고쳤을 때는 7ms 시그니처 스캐너가 하위 타겟 재준비를 생략해 인덱싱 지연을 없앱니다.">
+              No external xcode-build-server Python scripts needed. hyperbuild bsp feeds shared ~/.hyperbuild SDK Explicit Modules and IndexStore paths directly to sourcekit-lsp, using 7ms SignatureCutoffScanner checks to skip downstream target re-prepares on body-only edits.
+            </p>
+            <code class="surface-cmd">.bsp/hyperbuild.json &#8594; hyperbuild bsp</code>
+          </article>
+
+          <article class="surface-card">
+            <div class="surface-meta">SURFACE 04 · AI AGENTS (CLAUDE · CODEX · ANTIGRAVITY)</div>
+            <h3 data-en="Built-In MCP Server, 99% Token Cut &amp; 2.3ms Sandboxes" data-ko="내장 MCP 서버 · 99% 로그 토큰 압축 · 2.3ms 병렬 샌드박스">Built-In MCP Server, 99% Token Cut &amp; 2.3ms Sandboxes</h3>
+            <p data-en="Exposes 6 native MCP stdio tools (build, test, impact_scan, sandbox_clone, discover, telemetry), an official SKILL.md, and a PreToolUse rewrite hook. Compresses 50,000 raw xcodebuild lines into &lt;30 lines of deduplicated errors &amp; fix-its while running 4 parallel agent sandboxes with 0 swap." data-ko="6종의 전용 MCP 도구와 공식 SKILL.md, 순정 xcodebuild 호출을 자동 변환하는 PreToolUse 훅을 내장했습니다. 5만 줄 로그를 30줄 이내의 핵심 에러·Fix-it으로 압축하고, 2.3ms 제로카피 샌드박스로 멀티 에이전트를 스왑 없이 동시 구동합니다.">
+              Exposes 6 native MCP stdio tools (build, test, impact_scan, sandbox_clone, discover, telemetry), an official SKILL.md, and a PreToolUse rewrite hook. Compresses 50,000 raw xcodebuild lines into &lt;30 lines of deduplicated errors &amp; fix-its while running 4 parallel agent sandboxes with 0 swap.
+            </p>
+            <code class="surface-cmd">hyperbuild agent setup --claude</code>
+          </article>
         </div>
       </div>
     </section>
@@ -543,9 +786,9 @@
         <div class="editorial-header">
           <div class="index-mark-ink">FIG. 05 - PRODUCTION ROLLOUT MANUAL</div>
           <div class="editorial-header-grid">
-            <h2 data-en="Three self-contained binaries. From laptop to air-gapped CI fleet." data-ko="3개의 독립 실행 바이너리로 노트북부터 사내 멀티 Runner 팜까지.">Three self-contained binaries. From laptop to air-gapped CI fleet.</h2>
-            <p data-en="hyperbuild, hyperbuild-actool, and hyperbuild-ibtool link only macOS system libraries. Deploy locally in seconds or enforce separated Read/Write RBAC tokens across enterprise runner clusters." data-ko="hyperbuild, hyperbuild-actool, hyperbuild-ibtool은 외부 런타임 의존성 없이 macOS 기본 시스템 프레임워크만 링크합니다. 로컬 즉시 실행부터 사내 RBAC 토큰 분리 및 L3 NAS 티어링까지 그대로 적용하세요.">
-              hyperbuild, hyperbuild-actool, and hyperbuild-ibtool link only macOS system libraries. Deploy locally in seconds or enforce separated Read/Write RBAC tokens across enterprise runner clusters.
+            <h2 data-en="Four self-contained binaries. From Xcode &amp; Cursor to air-gapped CI fleets." data-ko="4개의 독립 실행 바이너리로 Xcode·Cursor·AI 에이전트부터 사내 CI 팜까지.">Four self-contained binaries. From Xcode &amp; Cursor to air-gapped CI fleets.</h2>
+            <p data-en="hyperbuild, hyperbuild-actool, hyperbuild-ibtool, and hyperbuild-swb-service link only macOS system libraries. Deploy locally in seconds, connect IDEs and coding agents, or enforce separated Read/Write RBAC tokens across enterprise runner clusters." data-ko="hyperbuild, hyperbuild-actool, hyperbuild-ibtool, hyperbuild-swb-service는 외부 런타임 의존성 없이 macOS 기본 시스템 프레임워크만 링크합니다. 로컬 즉시 실행부터 Xcode·VS Code·AI 에이전트 연동 및 사내 멀티 Runner 클러스터까지 그대로 적용하세요.">
+              hyperbuild, hyperbuild-actool, hyperbuild-ibtool, and hyperbuild-swb-service link only macOS system libraries. Deploy locally in seconds, connect IDEs and coding agents, or enforce separated Read/Write RBAC tokens across enterprise runner clusters.
             </p>
           </div>
         </div>
@@ -553,15 +796,51 @@
         <div class="manual-box">
           <div class="manual-tabs" role="tablist">
             <button type="button" class="manual-tab active" data-deploy="quickstart" data-en="I. Local Clean Build" data-ko="I. 로컬 즉시 적용">I. Local Clean Build</button>
-            <button type="button" class="manual-tab" data-deploy="hub" data-en="II. Enterprise Hub (RBAC + L3)" data-ko="II. 중앙 캐시 허브 (RBAC + L3)">II. Enterprise Hub (RBAC + L3)</button>
-            <button type="button" class="manual-tab" data-deploy="runner" data-en="III. Multi-Slot CI Runner" data-ko="III. 사내 멀티슬롯 CI Runner">III. Multi-Slot CI Runner</button>
-            <button type="button" class="manual-tab" data-deploy="localdev" data-en="IV. Team Read-Only &amp; Xcode IDE" data-ko="IV. 팀원 Read-Only 및 Xcode 연동">IV. Team Read-Only &amp; Xcode IDE</button>
+            <button type="button" class="manual-tab" data-deploy="hub" data-en="II. Enterprise Hub (RBAC + L3)" data-ko="II. 중앙 캐시 허브">II. Enterprise Hub (RBAC + L3)</button>
+            <button type="button" class="manual-tab" data-deploy="runner" data-en="III. Multi-Slot CI Runner" data-ko="III. 멀티슬롯 CI Runner">III. Multi-Slot CI Runner</button>
+            <button type="button" class="manual-tab" data-deploy="localdev" data-en="IV. Xcode IDE &amp; Keychain" data-ko="IV. Xcode ⌘B &amp; 키체인">IV. Xcode IDE &amp; Keychain</button>
+            <button type="button" class="manual-tab" data-deploy="agents" data-en="V. VS Code, BSP &amp; Agents" data-ko="V. VS Code · BSP · 에이전트">V. VS Code, BSP &amp; Agents</button>
           </div>
           <div class="manual-toolbar">
             <span class="manual-hint">SHELL / ZSH</span>
             <button type="button" class="ledger-copy" id="deploy-copy-btn" data-en="Copy Commands" data-ko="명령어 복사">Copy Commands</button>
           </div>
           <pre class="manual-pre"><code id="deploy-code"></code></pre>
+        </div>
+
+        <!-- Ready-to-Share Internal Wiki & GitHub Docs Cards -->
+        <div class="wiki-pack-grid">
+          <a class="wiki-pack-card" href="https://github.com/Froloth/HyperSwiftBuild/blob/main/wiki/How-It-Cuts-Build-Time.md" data-href-en="https://github.com/Froloth/HyperSwiftBuild/blob/main/wiki/How-It-Cuts-Build-Time.md" data-href-ko="https://github.com/Froloth/HyperSwiftBuild/blob/main/wiki/How-It-Cuts-Build-Time.ko.md" target="_blank" rel="noopener">
+            <span class="wiki-pack-tag" data-en="WIKI DOC 01 · VISUAL PRINCIPLE GUIDE" data-ko="사내 위키 01 · 원리 &amp; 도식 해설서">WIKI DOC 01 · VISUAL PRINCIPLE GUIDE</span>
+            <strong data-en="How Build Time Drops by 74% (10 Diagrams + Mermaid)" data-ko="그림으로 이해하는 빌드 시간 74% 단축 원리">How Build Time Drops by 74% (10 Diagrams + Mermaid)</strong>
+            <p data-en="Written in plain human language for Confluence, Notion, or GitHub Wiki so every iOS developer and PM understands how caching works." data-ko="딱딱한 전문 용어 대신 쉬운 비유와 10장의 그림·순서도로 풀어써서 사내 노션·컨플루언스에 그대로 붙여 넣기 좋은 문서입니다.">
+              Written in plain human language for Confluence, Notion, or GitHub Wiki so every iOS developer and PM understands how caching works.
+            </p>
+          </a>
+
+          <a class="wiki-pack-card" href="https://github.com/Froloth/HyperSwiftBuild/blob/main/wiki/Team-Onboarding-And-FAQ.md" data-href-en="https://github.com/Froloth/HyperSwiftBuild/blob/main/wiki/Team-Onboarding-And-FAQ.md" data-href-ko="https://github.com/Froloth/HyperSwiftBuild/blob/main/wiki/Team-Onboarding-And-FAQ.ko.md" target="_blank" rel="noopener">
+            <span class="wiki-pack-tag" data-en="WIKI DOC 02 · ONBOARDING &amp; CI OPS FAQ" data-ko="사내 위키 02 · 신규 입사자 온보딩 &amp; FAQ">WIKI DOC 02 · ONBOARDING &amp; CI OPS FAQ</span>
+            <strong data-en="3-Minute Teammate Setup, Keychain Auth &amp; Daily FAQ" data-ko="팀원 3분 세팅, 키체인 인증, 캐시 보안 &amp; 단골 FAQ">3-Minute Teammate Setup, Keychain Auth &amp; Daily FAQ</strong>
+            <p data-en="Answers every practical team question: branch switching safety, Read-Only laptop tokens, Cmd+B Xcode hook, and disk cleanup." data-ko="브랜치 전환 시 캐시 안전성, 로컬 실험 코드 업로드 차단 원리, Xcode ⌘B 연동, 용량 정리까지 팀원들이 자주 묻는 질문을 모았습니다.">
+              Answers every practical team question: branch switching safety, Read-Only laptop tokens, Cmd+B Xcode hook, and disk cleanup.
+            </p>
+          </a>
+
+          <a class="wiki-pack-card" href="https://github.com/Froloth/HyperSwiftBuild/blob/main/wiki/IDE-Editor-And-Agent-Guide.md" data-href-en="https://github.com/Froloth/HyperSwiftBuild/blob/main/wiki/IDE-Editor-And-Agent-Guide.md" data-href-ko="https://github.com/Froloth/HyperSwiftBuild/blob/main/wiki/IDE-Editor-And-Agent-Guide.ko.md" target="_blank" rel="noopener">
+            <span class="wiki-pack-tag" data-en="WIKI DOC 03 · XCODE, VS CODE &amp; AI AGENTS" data-ko="사내 위키 03 · Xcode · VS Code · AI 에이전트 연동">WIKI DOC 03 · XCODE, VS CODE &amp; AI AGENTS</span>
+            <strong data-en="Zero-Touch Xcode ⌘B, Native BSP &amp; Agent MCP Playbook" data-ko="Xcode 무수정 ⌘B, 내장 BSP(sourcekit-lsp) &amp; 에이전트 MCP 가이드">Zero-Touch Xcode ⌘B, Native BSP &amp; Agent MCP Playbook</strong>
+            <p data-en="Step-by-step setup for Xcode global/proxy modes, Cursor/VS Code/SweetPad, Neovim/Zed LSP early-cutoff, and Claude Code/Codex MCP tools." data-ko="Xcode 글로벌·프록시 연동, Cursor·VS Code·SweetPad 심, Neovim·Zed 자동완성 조기 차단, Claude Code·Antigravity MCP 연동 레시피입니다.">
+              Step-by-step setup for Xcode global/proxy modes, Cursor/VS Code/SweetPad, Neovim/Zed LSP early-cutoff, and Claude Code/Codex MCP tools.
+            </p>
+          </a>
+
+          <a class="wiki-pack-card" href="interactive-architecture.html">
+            <span class="wiki-pack-tag" data-en="INTERACTIVE · LIVE ARCHITECTURE MAP" data-ko="인터랙티브 · 클릭형 시스템 지도">INTERACTIVE · LIVE ARCHITECTURE MAP</span>
+            <strong data-en="Explore Guided Views &amp; Export SVG / PNG" data-ko="가이드 뷰로 흐름 따라가기 &amp; SVG/PNG 저장">Explore Guided Views &amp; Export SVG / PNG</strong>
+            <p data-en="Click any component to trace its connections, inspect verified Swift 6 source line ranges, toggle dark mode, or export slides." data-ko="각 모듈을 클릭해 연결 경로와 실제 Swift 6 소스 코드 위치를 확인하고, 발표 자료용 고해상도 이미지로 바로 내보낼 수 있습니다.">
+              Click any component to trace its connections, inspect verified Swift 6 source line ranges, toggle dark mode, or export slides.
+            </p>
+          </a>
         </div>
       </div>
     </section>
@@ -583,7 +862,7 @@
       <div class="colophon-meta">
         <div class="colophon-links">
           <a href="https://github.com/Froloth/HyperSwiftBuild">Repository</a>
-          <a href="https://github.com/Froloth/HyperSwiftBuild/releases/tag/v0.3.0">Release v0.3.0</a>
+          <a href="https://github.com/Froloth/HyperSwiftBuild/releases/tag/v0.4.0">Release v0.4.0</a>
           <a href="https://github.com/Froloth/homebrew-tap">Homebrew Tap</a>
           <a href="https://github.com/Froloth">Froloth</a>
         </div>

@@ -10,7 +10,7 @@ public enum HyperBuildAttribution {
     public static let author = "bbdyno (https://github.com/bbdyno)"
     public static let projectURL = "https://github.com/Froloth/HyperSwiftBuild"
     public static let copyrightNotice = "HyperSwiftBuild - Copyright 2026 bbdyno (Froloth) - Apache-2.0"
-    public static let userAgent = "hyperbuild/0.3.0 (Created-by-bbdyno; +https://github.com/Froloth/HyperSwiftBuild)"
+    public static let userAgent = "hyperbuild/0.4.0 (Created-by-bbdyno; +https://github.com/Froloth/HyperSwiftBuild)"
 }
 
 /// Exact gRPC service paths used by Xcode's `libToolchainCASPlugin.dylib` plus HyperSwiftBuild control endpoints.

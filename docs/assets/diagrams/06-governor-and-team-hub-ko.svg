@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 480" width="1040" height="480" fill="none">
+  <rect width="1040" height="480" rx="12" fill="#FAF9F6"/>
+  <rect x="1" y="1" width="1038" height="478" rx="11" stroke="#111110" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <rect x="1" y="1" width="1038" height="62" rx="11" fill="#F4F2ED"/>
+  <line x1="1" y1="63" x2="1039" y2="63" stroke="#111110" stroke-width="1.2"/>
+  <rect x="28" y="24" width="24" height="18" rx="4" fill="#D9381E"/>
+  <text x="40" y="37" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">06</text>
+  <text x="64" y="38" fill="#111110" font-family="Pretendard, -apple-system, sans-serif" font-size="17" font-weight="800">Mac 1대에서 빌드 3개를 스왑 없이 돌리는 두뇌(Governor) + 안전한 팀 캐시 허브</text>
+
+  <!-- LEFT HALF: HostResourceGovernor -->
+  <rect x="28" y="84" width="484" height="368" rx="10" fill="#F4F2ED" stroke="#111110" stroke-width="1.2"/>
+  <rect x="48" y="104" width="222" height="24" rx="12" fill="#111110"/>
+  <text x="159" y="120" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="700">HostResourceGovernor (메모리 신호등)</text>
+  <text x="48" y="152" fill="#111110" font-family="Pretendard, sans-serif" font-size="14.5" font-weight="700">"Mac 1대에 CI 빌드 3개를 동시에 띄우면 왜 멈출까?"</text>
+
+  <!-- Bad Box -->
+  <rect x="48" y="170" width="444" height="72" rx="6" fill="#EAE7DF" stroke="#9E3B28" stroke-dasharray="4 3"/>
+  <text x="64" y="193" fill="#9E3B28" font-family="Pretendard, sans-serif" font-size="12" font-weight="700">순정 동시 실행: 3개 빌드 × 18코어 = 컴파일러 54개 동시 폭주!</text>
+  <text x="64" y="213" fill="#4A4843" font-family="Pretendard, sans-serif" font-size="11.5">서로 자기가 Mac의 유일한 주인인 줄 알고 RAM을 다 삼켜 SSD 스왑 지옥 발생</text>
+  <text x="64" y="230" fill="#9E3B28" font-family="'IBM Plex Mono', monospace" font-size="10.5">순차 실행 시 합산 429.48초(7분 09초) 소요</text>
+
+  <!-- Good Box -->
+  <rect x="48" y="256" width="444" height="174" rx="8" fill="#FFF9F7" stroke="#D9381E" stroke-width="1.5"/>
+  <text x="64" y="281" fill="#D9381E" font-family="Pretendard, sans-serif" font-size="12.5" font-weight="800">HyperSwiftBuild 거버너: 실시간 P/E 코어 · 남은 RAM · 발열 맞춤 배분</text>
+
+  <rect x="64" y="296" width="130" height="58" rx="6" fill="#111110"/>
+  <text x="129" y="318" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="700">빌드 슬롯 #1</text>
+  <text x="129" y="340" text-anchor="middle" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="12.5" font-weight="700">-jobs 14</text>
+
+  <rect x="205" y="296" width="130" height="58" rx="6" fill="#111110"/>
+  <text x="270" y="318" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="700">빌드 슬롯 #2</text>
+  <text x="270" y="340" text-anchor="middle" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="12.5" font-weight="700">-jobs 9</text>
+
+  <rect x="346" y="296" width="130" height="58" rx="6" fill="#111110"/>
+  <text x="411" y="318" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="700">빌드 슬롯 #3</text>
+  <text x="411" y="340" text-anchor="middle" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="12.5" font-weight="700">-jobs 6</text>
+
+  <rect x="64" y="368" width="412" height="46" rx="6" fill="#D9381E"/>
+  <text x="270" y="388" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="12.5" font-weight="800">3건 동시 완주 합산 88.38초 (1건당 29.46초 · 처리량 4.86배!)</text>
+  <text x="270" y="405" text-anchor="middle" fill="#FADCD5" font-family="'IBM Plex Mono', monospace" font-size="10.5" font-weight="600">메모리 스왑 0 Byte · Mac 장비 대수 절반 이하로 절감</text>
+
+  <!-- RIGHT HALF: Enterprise Hub RBAC + L1/L3 Auto-GC -->
+  <rect x="530" y="84" width="482" height="368" rx="10" fill="#111110"/>
+  <rect x="550" y="104" width="244" height="24" rx="12" fill="#D9381E"/>
+  <text x="672" y="120" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="700">오염 걱정 없는 팀 캐시 허브 &amp; 2단 창고</text>
+  <text x="550" y="152" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="14.5" font-weight="700">"팀원이 실수로 고장 난 캐시를 올리면 어쩌죠?"</text>
+  <text x="550" y="172" fill="#A8A49B" font-family="Pretendard, sans-serif" font-size="12">쓰기 열쇠와 읽기 열쇠를 분리해 캐시 오염 사고(Cache Poisoning)를 원천 차단합니다.</text>
+
+  <!-- Left column in dark box: CI & Dev -->
+  <rect x="550" y="194" width="174" height="72" rx="6" fill="#22211F" stroke="#EB472B" stroke-width="1.2"/>
+  <text x="637" y="217" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="12" font-weight="700">사내 CI 서버</text>
+  <text x="637" y="237" text-anchor="middle" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="10.5" font-weight="700">Write 열쇠 (읽기+쓰기)</text>
+  <text x="637" y="254" text-anchor="middle" fill="#A8A49B" font-family="Pretendard, sans-serif" font-size="10">검증된 깨끗한 산출물만 등록</text>
+
+  <rect x="550" y="280" width="174" height="72" rx="6" fill="#22211F" stroke="#1E7A46" stroke-width="1.4"/>
+  <text x="637" y="303" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="12" font-weight="700">팀원 개인 맥북</text>
+  <text x="637" y="323" text-anchor="middle" fill="#4CD97B" font-family="'IBM Plex Mono', monospace" font-size="10.5" font-weight="700">Read 전용 열쇠 (읽기만)</text>
+  <text x="637" y="340" text-anchor="middle" fill="#A8A49B" font-family="Pretendard, sans-serif" font-size="10">로컬 수정본 업로드 자동 거부</text>
+
+  <!-- Arrows to Hub -->
+  <line x1="724" y1="230" x2="770" y2="230" stroke="#EB472B" stroke-width="2"/>
+  <polygon points="776,230 767,225 767,235" fill="#EB472B"/>
+  <line x1="776" y1="316" x2="730" y2="316" stroke="#4CD97B" stroke-width="2"/>
+  <polygon points="724,316 733,311 733,321" fill="#4CD97B"/>
+
+  <!-- Right column in dark box: L1 + L3 Hub -->
+  <rect x="780" y="194" width="212" height="158" rx="8" fill="#1C1B19" stroke="#FAF9F6" stroke-width="1.2"/>
+  <text x="886" y="218" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="13" font-weight="800">중앙 캐시 허브 (:9876)</text>
+
+  <rect x="796" y="232" width="180" height="48" rx="5" fill="#D9381E"/>
+  <text x="886" y="253" text-anchor="middle" fill="#FAF9F6" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="700">1층: 초고속 L1 NVMe</text>
+  <text x="886" y="270" text-anchor="middle" fill="#FADCD5" font-family="'IBM Plex Mono', monospace" font-size="9.5">용량 차면 오래된 순 자동 비움</text>
+
+  <line x1="886" y1="280" x2="886" y2="294" stroke="#A8A49B" stroke-width="1.5"/>
+
+  <rect x="796" y="294" width="180" height="46" rx="5" fill="#2C2A27"/>
+  <text x="886" y="314" text-anchor="middle" fill="#F4F2ED" font-family="Pretendard, sans-serif" font-size="11.5" font-weight="700">2층: 대용량 L3 사내 NAS</text>
+  <text x="886" y="331" text-anchor="middle" fill="#A8A49B" font-family="'IBM Plex Mono', monospace" font-size="9.5">이전 릴리스 브랜치도 영구 보관</text>
+
+  <text x="550" y="388" fill="#F4F2ED" font-family="Pretendard, sans-serif" font-size="12">• SSD가 꽉 차서 밤중에 CI가 죽는 단골 장애를 <tspan fill="#EB472B" font-weight="700">--max-size-gb</tspan> 자동 청소로 해결</text>
+  <text x="550" y="414" fill="#F4F2ED" font-family="Pretendard, sans-serif" font-size="12">• 옛날 브랜치로 체크아웃해도 2층 NAS 금고에서 즉시 1층으로 끌어올려 복원합니다.</text>
+</svg>

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 460" width="1040" height="460" fill="none">
+  <rect width="1040" height="460" rx="12" fill="#FAF9F6"/>
+  <rect x="1" y="1" width="1038" height="458" rx="11" stroke="#111110" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <rect x="1" y="1" width="1038" height="62" rx="11" fill="#F4F2ED"/>
+  <line x1="1" y1="63" x2="1039" y2="63" stroke="#111110" stroke-width="1.2"/>
+  <rect x="28" y="24" width="24" height="18" rx="4" fill="#D9381E"/>
+  <text x="40" y="37" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">04</text>
+  <text x="64" y="38" fill="#111110" font-family="'Plus Jakarta Sans', -apple-system, sans-serif" font-size="17" font-weight="800">The "Path Washer": 100% Cache Hits Even When Every Folder Path Differs</text>
+
+  <text x="36" y="92" fill="#4A4843" font-family="'Plus Jakarta Sans', sans-serif" font-size="13">Compilers embed full file paths in debug info and ASTs. If one folder name differs, caches miss — so we scrub every path into a standard alias first.</text>
+
+  <!-- LEFT: 3 Different Machines -->
+  <rect x="32" y="114" width="320" height="82" rx="8" fill="#F4F2ED" stroke="#111110" stroke-width="1.2"/>
+  <circle cx="56" cy="140" r="11" fill="#111110"/>
+  <text x="56" y="144" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="10" font-weight="700">A</text>
+  <text x="76" y="144" fill="#111110" font-family="'Plus Jakarta Sans', sans-serif" font-size="13" font-weight="700">Alice's Office MacBook</text>
+  <rect x="48" y="158" width="288" height="26" rx="4" fill="#EAE7DF"/>
+  <text x="58" y="175" fill="#4A4843" font-family="'IBM Plex Mono', monospace" font-size="11">/Users/alice/Desktop/MyApp/Login.swift</text>
+
+  <rect x="32" y="210" width="320" height="94" rx="8" fill="#F4F2ED" stroke="#111110" stroke-width="1.2"/>
+  <circle cx="56" cy="236" r="11" fill="#D9381E"/>
+  <text x="56" y="240" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="10" font-weight="700">B</text>
+  <text x="76" y="240" fill="#111110" font-family="'Plus Jakarta Sans', sans-serif" font-size="13" font-weight="700">CI Runner Server (Slot 2)</text>
+  <rect x="48" y="252" width="288" height="24" rx="4" fill="#EAE7DF"/>
+  <text x="58" y="268" fill="#4A4843" font-family="'IBM Plex Mono', monospace" font-size="11">/tmp/ci-slot-2/MyApp/Login.swift</text>
+  <text x="58" y="293" fill="#9E3B28" font-family="'Plus Jakarta Sans', sans-serif" font-size="10.5" font-weight="600">*Trap: on macOS, /tmp is secretly a symlink to /private/tmp!</text>
+
+  <rect x="32" y="318" width="320" height="82" rx="8" fill="#F4F2ED" stroke="#111110" stroke-width="1.2"/>
+  <circle cx="56" cy="344" r="11" fill="#111110"/>
+  <text x="56" y="348" text-anchor="middle" fill="#FAF9F6" font-family="'IBM Plex Mono', monospace" font-size="10" font-weight="700">C</text>
+  <text x="76" y="348" fill="#111110" font-family="'Plus Jakarta Sans', sans-serif" font-size="13" font-weight="700">Bob's Home External SSD</text>
+  <rect x="48" y="362" width="288" height="26" rx="4" fill="#EAE7DF"/>
+  <text x="58" y="379" fill="#4A4843" font-family="'IBM Plex Mono', monospace" font-size="11">/Volumes/FastSSD/ios/MyApp/Login.swift</text>
+
+  <!-- Arrows -->
+  <path d="M 352 155 L 412 232 M 352 257 L 412 257 M 352 359 L 412 282" stroke="#111110" stroke-width="1.8"/>
+  <polygon points="416,234 406,229 409,238" fill="#111110"/>
+  <polygon points="416,257 407,252 407,262" fill="#111110"/>
+  <polygon points="416,280 409,276 406,285" fill="#111110"/>
+
+  <!-- CENTER -->
+  <rect x="420" y="136" width="256" height="244" rx="12" fill="#111110"/>
+  <line x1="420" y1="140" x2="676" y2="140" stroke="#D9381E" stroke-width="4"/>
+  <text x="548" y="170" text-anchor="middle" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">PATH WASHER ENGINE</text>
+  <text x="548" y="192" text-anchor="middle" fill="#FAF9F6" font-family="'Plus Jakarta Sans', sans-serif" font-size="15" font-weight="800">Symlink &amp; Prefix Scrubbing</text>
+
+  <rect x="440" y="210" width="216" height="44" rx="6" fill="#22211F" stroke="#3A3834"/>
+  <text x="548" y="229" text-anchor="middle" fill="#F4F2ED" font-family="'Plus Jakarta Sans', sans-serif" font-size="11.5" font-weight="600">1. Resolve Hidden Symlinks</text>
+  <text x="548" y="246" text-anchor="middle" fill="#A8A49B" font-family="'IBM Plex Mono', monospace" font-size="10">/tmp → /private/tmp via realpath</text>
+
+  <rect x="440" y="264" width="216" height="96" rx="6" fill="#22211F" stroke="#D9381E" stroke-width="1.2"/>
+  <text x="548" y="285" text-anchor="middle" fill="#FAF9F6" font-family="'Plus Jakarta Sans', sans-serif" font-size="11.5" font-weight="600">2. Stamp Standard Aliases</text>
+  <text x="458" y="308" fill="#A8A49B" font-family="'IBM Plex Mono', monospace" font-size="10.5">Workspace root  →</text>
+  <text x="638" y="308" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">/^ws</text>
+  <text x="458" y="328" fill="#A8A49B" font-family="'IBM Plex Mono', monospace" font-size="10.5">DerivedData dir →</text>
+  <text x="638" y="328" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">/^dd</text>
+  <text x="458" y="348" fill="#A8A49B" font-family="'IBM Plex Mono', monospace" font-size="10.5">Build intermediates →</text>
+  <text x="638" y="348" text-anchor="end" fill="#EB472B" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="700">/^objroot</text>
+
+  <!-- Arrow out -->
+  <line x1="676" y1="257" x2="730" y2="257" stroke="#D9381E" stroke-width="3"/>
+  <polygon points="738,257 726,250 726,264" fill="#D9381E"/>
+
+  <!-- RIGHT -->
+  <rect x="742" y="136" width="266" height="244" rx="12" fill="#FFF5F2" stroke="#D9381E" stroke-width="1.8"/>
+  <text x="875" y="170" text-anchor="middle" fill="#D9381E" font-family="'Plus Jakarta Sans', sans-serif" font-size="14" font-weight="800">All 3 Produce the Exact Same Key!</text>
+
+  <rect x="762" y="188" width="226" height="54" rx="6" fill="#FAF9F6" stroke="#111110"/>
+  <text x="875" y="209" text-anchor="middle" fill="#111110" font-family="'IBM Plex Mono', monospace" font-size="12" font-weight="700">/^ws/Login.swift</text>
+  <text x="875" y="229" text-anchor="middle" fill="#747068" font-family="'IBM Plex Mono', monospace" font-size="10">SHA-256: 8f94c2...e10b</text>
+
+  <rect x="762" y="258" width="226" height="102" rx="8" fill="#D9381E"/>
+  <text x="875" y="288" text-anchor="middle" fill="#FAF9F6" font-family="'Plus Jakarta Sans', sans-serif" font-size="13" font-weight="700">Cross-Machine Hit Rate</text>
+  <text x="875" y="320" text-anchor="middle" fill="#FFFFFF" font-family="'IBM Plex Mono', monospace" font-size="22" font-weight="800">100.0%</text>
+  <text x="875" y="344" text-anchor="middle" fill="#FADCD5" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="600">3,649 / 3,649 exact matches</text>
+
+  <text x="520" y="432" text-anchor="middle" fill="#4A4843" font-family="'Plus Jakarta Sans', sans-serif" font-size="12.5" font-weight="600">Payoff: What CI builds once in the cloud is reused instantly on every teammate's laptop over home Wi-Fi.</text>
+</svg>

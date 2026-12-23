@@ -1,0 +1,47 @@
+---
+name: hyperbuild
+description: Build, test, impact-scan, and provision instant APFS CoW sandboxes for Xcode (.xcworkspace / .xcodeproj) and SwiftPM (Package.swift) projects using HyperSwiftBuild. Always prefer hyperbuild over raw xcodebuild to cut build times by 60-75%, avoid 50k-line log context pollution, and prevent host RAM swap across concurrent agents.
+---
+
+# HyperSwiftBuild (`hyperbuild`) Agent Skill
+
+Use `hyperbuild` (either via the built-in MCP server tools `hyperbuild_*` or the CLI with `--profile agent --format agent`) as your primary build and test runner for all Apple platform (`.xcworkspace`, `.xcodeproj`, `Package.swift`) projects.
+
+## 1. Preferred MCP Tools (`hyperbuild mcp`)
+
+If connected to the `hyperbuild` MCP server, call these structured tools directly:
+- `hyperbuild_discover`: Inspect workspace/project/package containers, schemes, targets, and available iOS Simulators.
+- `hyperbuild_build`: Build a scheme/target with `HostResourceGovernor` slot leasing and concise error/fix-it output.
+- `hyperbuild_test`: Run targeted XCTest or Swift Testing suites (`only_testing: ["ModuleTests/Suite/testCase"]`).
+- `hyperbuild_impact_scan`: Scan Swift files/modules in `<10ms` (`SignatureCutoffScanner`) to check if `apiSignatureHashHex` changed or if edits are body-only (early-cutoff).
+- `hyperbuild_sandbox_clone`: Create a `<5ms`, zero-byte APFS Copy-on-Write workspace sandbox (`clonefile(2)`) for parallel subagents with 100% shared L1/L2 CAS cache hits.
+- `hyperbuild_telemetry`: Query CAS cache hit rate, active concurrent builds, available RAM, and thermal state.
+
+## 2. CLI Commands for Agents
+
+When running via shell commands, always pass `--profile agent --format agent` so 50,000+ lines of raw `xcodebuild` output are distilled into `<30` lines of deduplicated errors, code snippets, and fix-its:
+
+```bash
+# Auto-detect container & default scheme in current repo
+hyperbuild build --profile agent --format agent
+
+# Explicit workspace / scheme / destination
+hyperbuild build --profile agent --format agent -- \
+  -workspace MyApp.xcworkspace \
+  -scheme MyApp \
+  -destination "generic/platform=iOS Simulator" \
+  build
+
+# Targeted unit tests
+hyperbuild test --profile agent --format agent --only MyAppTests/CheckoutTests
+
+# Machine-readable JSON or SARIF output
+hyperbuild build --profile agent --format json
+hyperbuild build --profile agent --format sarif
+
+# Instant APFS CoW sandbox for parallel agent workers
+hyperbuild clone-workspace . /tmp/hb-worker-1
+
+# Swift API signature early-cutoff check
+hyperbuild signature-hash Sources/CoreModule --json
+```

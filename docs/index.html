@@ -26,7 +26,7 @@
           <span></span><span></span><span></span>
         </span>
         <span class="wordmark-title">HyperSwiftBuild</span>
-        <span class="wordmark-ver">0.5.0</span>
+        <span class="wordmark-ver">0.5.2</span>
       </a>
 
       <nav class="site-nav" aria-label="Primary">
@@ -92,7 +92,7 @@
 
             <div class="hero-links-row">
               <a class="action-solid" href="https://github.com/Froloth/HyperSwiftBuild/releases/latest" target="_blank" rel="noopener">
-                <span data-en="Download v0.5.0 (macOS arm64)" data-ko="v0.5.0 바이너리 다운로드 (arm64)">Download v0.5.0 (macOS arm64)</span>
+                <span data-en="Download v0.5.2 (macOS arm64)" data-ko="v0.5.2 바이너리 다운로드 (arm64)">Download v0.5.2 (macOS arm64)</span>
                 <span aria-hidden="true">&#8594;</span>
               </a>
               <a class="action-plain" href="#how-it-works">
@@ -106,7 +106,11 @@
         <div class="hero-timeboard" aria-label="Measured clean build time reduction">
           <div class="timeboard-head">
             <div class="tb-switcher" role="tablist" aria-label="Measured projects">
-              <button type="button" class="tb-tab active" data-hero-wk="archive334">
+              <button type="button" class="tb-tab active" data-hero-wk="debug334">
+                <span class="tb-tab-title" data-en="334-Target Debug Clean" data-ko="334개 타겟 Debug 클린">334-Target Debug Clean</span>
+                <span class="tb-tab-delta tabular">-82.0%</span>
+              </button>
+              <button type="button" class="tb-tab" data-hero-wk="archive334">
                 <span class="tb-tab-title" data-en="334-Target Release Archive" data-ko="334개 타겟 Release Archive">334-Target Release Archive</span>
                 <span class="tb-tab-delta tabular">-74.1%</span>
               </button>
@@ -644,7 +648,7 @@
     <section class="paper-section section-top-rule" id="integrations">
       <div class="frame">
         <div class="editorial-header">
-          <div class="index-mark-ink">FIG. 03-B - COLD-BUILD ENGINE, MULTI-MAC RBE, MULTI-IDE &amp; AI AGENT ECOSYSTEM (V0.5.0)</div>
+          <div class="index-mark-ink">FIG. 03-B - COLD-BUILD ENGINE, MULTI-MAC RBE, MULTI-IDE &amp; AI AGENT ECOSYSTEM (V0.5.2)</div>
           <div class="editorial-header-grid">
             <h2 data-en="One shared cache vault across Xcode, Cursor, Neovim, and every AI agent." data-ko="Xcode ⌘B부터 Cursor, Neovim, AI 에이전트까지 단 하나의 금고를 공유합니다.">One shared cache vault across Xcode, Cursor, Neovim, and every AI agent.</h2>
             <p data-en="Context-aware profiles (ci, ide, agent, preview) automatically keep Jump-to-Definition IndexStores, Debug incremental builds, and SwiftUI Previews intact in your editor — while compressing 50,000-line build logs into 30-line fix-it digests for coding agents." data-ko="호출 주체를 자동 인식하는 맞춤 프로파일(ci / ide / agent / preview) 덕분에 편집기에서는 코드 점프 색인(IndexStore)과 단일 파일 증분 디버깅·SwiftUI Previews를 완벽히 보존하고, AI 에이전트에게는 5만 줄 로그 대신 30줄 이내의 핵심 에러와 Fix-it만 전달합니다.">
@@ -684,8 +688,8 @@
           <article class="surface-card">
             <div class="surface-meta">SURFACE 04 · AI AGENTS (CLAUDE · CODEX · ANTIGRAVITY)</div>
             <h3 data-en="Built-In MCP Server, 99% Token Cut &amp; 2.3ms Sandboxes" data-ko="내장 MCP 서버 · 99% 로그 토큰 압축 · 2.3ms 병렬 샌드박스">Built-In MCP Server, 99% Token Cut &amp; 2.3ms Sandboxes</h3>
-            <p data-en="Exposes 6 native MCP stdio tools (build, test, impact_scan, sandbox_clone, discover, telemetry), an official SKILL.md, and a PreToolUse rewrite hook. Compresses 50,000 raw xcodebuild lines into &lt;30 lines of deduplicated errors &amp; fix-its while running 4 parallel agent sandboxes with 0 swap." data-ko="6종의 전용 MCP 도구와 공식 SKILL.md, 순정 xcodebuild 호출을 자동 변환하는 PreToolUse 훅을 내장했습니다. 5만 줄 로그를 30줄 이내의 핵심 에러·Fix-it으로 압축하고, 2.3ms 제로카피 샌드박스로 멀티 에이전트를 스왑 없이 동시 구동합니다.">
-              Exposes 6 native MCP stdio tools (build, test, impact_scan, sandbox_clone, discover, telemetry), an official SKILL.md, and a PreToolUse rewrite hook. Compresses 50,000 raw xcodebuild lines into &lt;30 lines of deduplicated errors &amp; fix-its while running 4 parallel agent sandboxes with 0 swap.
+            <p data-en="Exposes 7 native MCP stdio tools (build, test, warmup, impact_scan, sandbox_clone, discover, telemetry), an official SKILL.md, and a PreToolUse rewrite hook. Compresses 50,000 raw xcodebuild lines into &lt;30 lines of deduplicated errors &amp; fix-its while running 4 parallel agent sandboxes with 0 swap." data-ko="7종의 전용 MCP 도구와 공식 SKILL.md, 순정 xcodebuild 호출을 자동 변환하는 PreToolUse 훅을 내장했습니다. 5만 줄 로그를 30줄 이내의 핵심 에러·Fix-it으로 압축하고, 2.3ms 제로카피 샌드박스로 멀티 에이전트를 스왑 없이 동시 구동합니다.">
+              Exposes 7 native MCP stdio tools (build, test, warmup, impact_scan, sandbox_clone, discover, telemetry), an official SKILL.md, and a PreToolUse rewrite hook. Compresses 50,000 raw xcodebuild lines into &lt;30 lines of deduplicated errors &amp; fix-its while running 4 parallel agent sandboxes with 0 swap.
             </p>
             <code class="surface-cmd">hyperbuild agent setup --claude</code>
           </article>
@@ -711,7 +715,11 @@
             <div class="control-block">
               <div class="control-label" data-en="REFERENCE WORKLOAD" data-ko="기준 프로젝트 규모">REFERENCE WORKLOAD</div>
               <div class="workload-tabs">
-                <button type="button" class="wk-tab active" data-workload="archive334">
+                <button type="button" class="wk-tab active" data-workload="debug334">
+                  <span class="wk-name" data-en="334-Target Debug Clean" data-ko="334개 타겟 Debug 클린">334-Target Debug Clean</span>
+                  <span class="wk-meta tabular">896.3s &#8594; 161.2s</span>
+                </button>
+                <button type="button" class="wk-tab" data-workload="archive334">
                   <span class="wk-name" data-en="334-Target Release Archive" data-ko="334개 타겟 Release Archive">334-Target Release Archive</span>
                   <span class="wk-meta tabular">904.8s &#8594; 234.5s</span>
                 </button>
@@ -862,7 +870,7 @@
       <div class="colophon-meta">
         <div class="colophon-links">
           <a href="https://github.com/Froloth/HyperSwiftBuild">Repository</a>
-          <a href="https://github.com/Froloth/HyperSwiftBuild/releases/tag/v0.5.0">Release v0.5.0</a>
+          <a href="https://github.com/Froloth/HyperSwiftBuild/releases/tag/v0.5.2">Release v0.5.2</a>
           <a href="https://github.com/Froloth/homebrew-tap">Homebrew Tap</a>
           <a href="https://github.com/Froloth">Froloth</a>
         </div>

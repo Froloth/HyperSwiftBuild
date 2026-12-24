@@ -183,11 +183,13 @@ stateDiagram-v2
 **절대 올라가지 않습니다.** 팀원들에게 배포하는 `--read-token`은 읽기 전용 열쇠입니다. 누군가 실수로 `--mode read-write` 옵션을 주더라도 중앙 허브가 네트워크 입구에서 쓰기 요청을 즉시 거절(`gRPC Permission Denied`)합니다. 오직 깨끗한 Git 커밋만 빌드하는 CI 서버(`--write-token`)만 허브에 캐시를 등록할 수 있습니다.
 
 ### Q3. 쓰다 보면 내 맥북 SSD 용량이 점점 불어나지 않나요?
-빌드할 때 `--max-size-gb 40` 옵션을 붙여두거나, 용량이 신경 쓰일 때 터미널에서 언제든 아래 한 줄을 치면 오래 안 쓴 캐시부터 깔끔하게 비워줍니다.
+기본 데몬 쿼터(`30GB`)가 자동 적용되어 있으며, 용량이 신경 쓰일 때 터미널에서 언제든 아래 한 줄을 치면 오래 안 쓴 L2 캐시나 L1 툴체인 캐시를 깔끔하게 비워줍니다.
 ```bash
 hyperbuild gc --max-size-gb 30
+# Xcode 메이저 업데이트 후 L1 툴체인 CAS까지 초기화하려면:
+hyperbuild gc --max-size-gb 30 --reset-l1
 ```
-또한 프로젝트 폴더에 파일을 꺼내올 때는 APFS `clonefile(2)` 제로카피를 쓰기 때문에, 같은 파일이 금고와 `DerivedData` 두 군데에 있어도 실제 SSD 용량은 1번만 차지합니다.
+또한 `v0.5.2`부터 로컬 단독(`local-only`) 모드에서는 컴파일러 산출물을 L2 데몬에 중복 적재하지 않으며(리소스 심 `~34MB`만 저장), 파일을 꺼내올 때도 APFS `clonefile(2)` 제로카피를 써서 디스크 중복 낭비가 없습니다.
 
 ### Q4. 사내 캐시 허브 서버가 재부팅 중이거나 카페 와이파이가 끊기면 내 빌드도 에러 나고 멈추나요?
 **아니요, 빌드는 절대 깨지지 않습니다.** 원격 허브가 응답하지 않으면 자동으로 내 맥북의 로컬 금고(`~/.hyperbuild`)만 보고 달리고, 에셋 심(`hyperbuild-actool`, `hyperbuild-ibtool`) 역시 아주 예외적인 상황을 만나면 즉시 순정 Apple `actool`/`ibtool`로 조용히 전환(Graceful Fallback)하도록 설계되어 있습니다. **"최악의 경우에도 순정 Xcode만큼은 무조건 성공한다"** 가 기본 원칙입니다.
@@ -202,4 +204,4 @@ hyperbuild gc --max-size-gb 30
 오히려 **AI 에이전트 환경에서 체감 효과가 가장 큽니다.** `hyperbuild agent setup --claude`를 실행해 두면 에이전트가 내장 `hyperbuild mcp`(7종 도구)를 쓰거나 `--format agent` 모드로 빌드하게 됩니다. 5만 줄짜리 `xcodebuild` 원시 로그를 **25줄 이내의 핵심 에러 + 코드 위치 + Fix-it 제안으로 압축해 토큰 소모를 99% 줄여주며**, 서브에이전트 3~4개가 동시에 `clone-workspace` 샌드박스에서 빌드해도 `HostResourceGovernor`가 메모리를 조율해 맥북이 절대 멈추지 않습니다.
 
 ### Q8. 아무도 빌드한 적 없는 완전 신규 프로젝트나 캐시 0% 최초 빌드도 빨라지나요?
-네! `v0.5.0`부터 **L0 RAM Write-Behind 스토어 버퍼**(캐시 기록 디스크 대기 `0ms`)와 **Eager WMO 포워딩**이 기본 작동하며, `hyperbuild warmup`으로 Apple SDK 모듈을 미리 예열하고 `--fast-cold`(`--profile fast`) 옵션을 켜면 불필요한 `dsymutil`·AppIntents 스캔·링커 중복 제거를 건너뛰어 **신규 프로젝트 첫 빌드를 54.5%(2.20배) 앞당깁니다**. 사내에 여러 대의 Mac 빌드 서버가 있다면 `--rbe-worker` + `--distributed-compile`로 코어를 합쳐 분산 컴파일할 수도 있습니다.
+네! `v0.5.2`부터 로컬 중복 업로드를 없애 **캐시 0% 최초 빌드 총 CPU 연산량을 51.0% 절감**했으며, 원격 Hub 모드에서는 **L0 RAM Write-Behind 스토어 버퍼**(디스크 대기 `0ms`)가 작동합니다. 여기에 `hyperbuild warmup`으로 Apple SDK 모듈을 미리 예열하고 `--fast-cold`(`--profile fast`) 옵션을 켜면 불필요한 `dsymutil`·AppIntents 스캔·링커 중복 제거를 건너뛰어 **신규 프로젝트 첫 빌드를 54.5%(2.20배) 앞당깁니다**. 사내에 여러 대의 Mac 빌드 서버가 있다면 `--rbe-worker` + `--distributed-compile`로 코어를 합쳐 분산 컴파일할 수도 있습니다.

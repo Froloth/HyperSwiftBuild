@@ -4,7 +4,7 @@
 
 # HyperSwiftBuild
 
-### 프로젝트 파일 수정 0줄. 15분 05초 걸리던 Xcode 클린 아카이브를 3분 54초(-74.1%)로 줄이고, Mac 1대에서 4.86배 많은 CI 빌드를 돌리세요.
+### 프로젝트 파일 수정 0줄. 334개 타겟 클린 빌드를 14분 56초 → 2분 41초(-82.0%, 5.56배), Release 아카이브를 15분 05초 → 3분 54초(-74.1%)로 줄이고, 증분 빌드까지 순정보다 34.1% 앞당기세요.
 
 평소 쓰던 `xcodebuild` 명령어 앞에 `hyperbuild build --` 만 붙이면 됩니다.<br>
 `DerivedData`를 지워도 살아남는 외부 금고, 8분짜리 외길 탐색 정체를 없애는 병렬 그래프, 이미지·스토리보드 통합 캐싱, 그리고 팀원 간 100% 캐시 공유를 하나로 묶었습니다.
@@ -40,14 +40,14 @@ HyperSwiftBuild는 **Xcode 프로젝트 설정은 한 줄도 건드리지 않고
 | --- | :---: | :---: | :---: | :---: |
 | 기존 `.xcodeproj` / Tuist / SwiftPM 그대로 사용 | **✓** | **✓** | - (수개월 재작성) | **✓** (수정 0줄) |
 | Swift + Clang 서브파일 캐시 공유 (로컬 + 원격 허브) | 로컬만 | Clang 위주 | ✓ | **✓** |
-| 컴퓨터·폴더 경로가 달라도 100% 적중 (`/tmp` 심볼릭 링크 해결) | 수동 설정 | 자주 깨짐 | ✓ | **✓** (자동 경로 세탁) |
+| 컴퓨터·폴더 경로가 달라도 100% 적중 (`/tmp` 심볼릭 링크 & Swift Macro 해결) | 수동 설정 | 자주 깨짐 | ✓ | **✓** (이중 `realpath` + 매크로 경로 고정) |
 | 아이콘·이미지(`Assets.car`) & 스토리보드/XIB 캐싱 | - | - | 별도 규칙 작성 | **✓** (`82.5초 → 1.1초`) |
 | 파일 복사 없는 APFS 0바이트 포인터 복원 (`clonefile`) | - | - | - | **✓** (`2.33 ms`) |
 | 여러 CI 서버의 동시 중복 컴파일 방지 (Singleflight) | - | - | RBE 스케줄러 | **✓** (`ActionCoordinator`) |
 | 함수 안쪽만 고쳤을 때 재빌드 도미노 차단 판별기 | - | - | - | **✓** (`7 ms` 스캔) |
 | Mac 1대 다중 빌드 시 메모리 스왑 방지 (`-jobs` 자동 배분) | - (스왑 폭발) | - | 수동 플래그 | **✓** (`4.86배` 처리량) |
 | SSD 용량 자동 청소(LRU GC) + NAS 영구 보관 + 읽기/쓰기 키 분리 | - | - | 별도 서버 구축 | **✓** |
-| **캐시 0% 최초 빌드 가속 엔진** (L0 Write-Behind + Eager WMO + `warmup` + `--fast-cold`) | - | 첫 빌드 시 더 느려짐 | 수동 구성 | **✓** (엄격 `-17.4%` / 고속 **`-54.5%`**) |
+| **캐시 0% 최초 빌드 가속 엔진** (L0 Write-Behind + 병렬 WMO + `warmup` + `--fast-cold`) | - | 첫 빌드 시 더 느려짐 | 수동 구성 | **✓** (CPU `-51.0%` / 고속 **`-54.5%`**) |
 | **멀티 맥 분산 컴파일 (RBE)** (사내 다중 Mac 코어 실시간 합산) | - | `distcc` (C 전용) | 클라우드 RBE | **✓** (`--rbe-worker` + `--distributed-compile`) |
 | 프로젝트 무수정 Xcode(`⌘B`) · `sourcekit-lsp` BSP · AI 에이전트 MCP | 기본 IDE만 | 색인/프리뷰 충돌 | 별도 BSP/래퍼 | **✓** (`global` / `bsp` / `mcp` 7종 도구) |
 
@@ -125,7 +125,7 @@ HyperSwiftBuild는 금고를 아예 집 바깥(`~/.hyperbuild`)으로 빼둡니�
   <img src="docs/assets/diagrams/04-path-washer-ko.svg" width="940" alt="심볼릭 링크 추적과 /^ws, /^dd 표준 별명으로 머신 간 100% 캐시 적중을 만드는 경로 세탁기 도식">
 </p>
 
-HyperSwiftBuild는 빌드 시작 직전에 모든 숨은 심볼릭 링크(`realpath`)를 풀어낸 뒤, 프로젝트 폴더는 무조건 **`/^ws`**, `DerivedData`는 **`/^dd`**, 중간 산출물 폴더는 **`/^objroot`** 라는 공통 별명으로 바꿔치기합니다. 덕분에 **CI 서버가 구워둔 캐시를 재택근무 중인 내 맥북이 받아도 `3,649 / 3,649 (100.0%)` 단 한 건도 빗나가지 않고 그대로 맞습니다.**
+HyperSwiftBuild(`v0.5.2`)는 빌드 시작 직전에 POSIX `realpath(3)` 물리 경로(`/private/tmp/...`)와 심볼릭 경로(`/tmp/...`) 양쪽을 동시에 매핑하고, `-derivedDataPath`를 생략했을 때도 Xcode 고유 28자 MD5 Base-26 해시 경로를 사전 계산해 `/^dd`로 고정하며, 호스트 Swift Macro 실행 파일(`BUILD_DIR[sdk=macosx*]`)까지 정규화합니다. 덕분에 **서로 전혀 다른 `DerivedData` 경로(`/tmp/dd1` → `/tmp/dd2`)나 다른 맥북에서도 `3,713 / 3,713 (100.0%, 0 miss)` 단 한 건도 빗나가지 않고 전수 적중합니다.**
 
 ---
 
@@ -165,7 +165,19 @@ HyperSwiftBuild는 빌드 시작 직전에 모든 숨은 심볼릭 링크(`realp
 
 아래 모든 숫자는 증분 빌드가 아니라 매 측정 직전 `rm -rf DerivedData`로 모든 중간 산출물과 로컬 컴파일 캐시를 **100% 완전히 비운 클린 빌드** 실측치입니다 (18코어 Apple Silicon Mac, Xcode 27.3 / Swift 6.4.4).
 
-### 1. 대규모 실제 서비스 iOS 앱 Release `archive` (334개 타겟, 71개 서브프로젝트, `-O` 최적화 + `771 MB` dSYM)
+### 1. 대규모 실제 서비스 iOS 슈퍼앱 Debug 클린 빌드 & 증분 빌드 (334개 타겟, Swift Macro + Clang 2,271건, `v0.5.2`)
+
+메인 앱 + App Extension 7종 + 커스텀 `swift-syntax` 매크로 플러그인을 포함한 334개 타겟 워크스페이스에서 **옵션 플래그 없는 순수 기본 명령(`hyperbuild build -- ...`)** 으로 측정한 전 구간 실측치입니다:
+
+| 측정 시나리오 (334개 타겟, Xcode 27.3 arm64) | 실제 걸린 시간 (`real`) | 총 CPU 연산 (`user + sys`) | 순정 대비 성능 | 실측 캐시 적중률 및 스토리지 텔레메트리 |
+| --- | --- | --- | --- | --- |
+| **1. 순정 `xcodebuild` 클린 빌드 기준선** | **896.34초** (`14분 56초`) | `6,699.67초` | `100.0%` (기준) | `SwiftCompile` `9,918.6초`(3,562건), `CompileC` `1,057.7초`, `actool` `163.2초`, `ibtool` `81.3초` |
+| **2. HyperSwiftBuild `v0.5.2` 교차 `DerivedData` 클린 빌드 (`/tmp/dd1` → `/tmp/dd2`, 옵션 없음)** | **161.17초** (`2분 41초`) | **975.89초** (`-85.4%` CPU 절감, `6.87배` 효율) | **18.0% (-82.0%, 5.56배 가속)** | **3,713 / 3,713 (100.0%, `0` miss)** [컴파일러 `3,647/3,647` + 리소스 `66/66`] · `SwiftCompile` `9,918.6초 → 34.6초` (**286배**), `CompileC` `1,057.7초 → 22.0초` (**48배**), `actool` `163.2초 → 3.2초` (**51배**) |
+| **3. 순정 `xcodebuild` 무변경 증분 빌드** | **80.37초** | `166.65초` | `100.0%` (증분 기준) | 140개 Run Script + `ProcessInfoPlistFile` 1건 |
+| **4. HyperSwiftBuild `v0.5.2` 무변경 반복 증분 빌드** | **52.97초** | `179.41초` | **65.9% (-34.1%, 1.52배 가속)** | Warm `build.db` 감지 시 `cache-build-session` 환경변수 오염 및 `-jobs` 스크립트 경합 자동 우회 (`ProcessInfoPlistFile` 1건 유지) |
+| **5. HyperSwiftBuild `v0.5.2` 캐시 0% 최초 Cold Build** | **801.81초** | **3,285.37초** (`-51.0%` CPU 절감) | **벽시계 -10.5% / CPU -51.0%** | `local-only` 모드 컴파일러 L2 중복 업로드 **0 B** (L2 리소스 저장소 **`33.83 MB`** vs 구버전 `5.5 GB`, **`-99.4%`**) |
+
+### 2. 대규모 실제 서비스 iOS 앱 Release `archive` (334개 타겟, 71개 서브프로젝트, `-O` 최적화 + `771 MB` dSYM)
 
 매 실행 직전 `rm -rf DerivedData` 및 `.xcarchive` 삭제 후 메인 앱 + App Extension 6종 + WatchKit App + dSYM 17종(`1.4 GB` `.xcarchive`) 전체 패키징 완주 기록입니다:
 
@@ -174,7 +186,7 @@ HyperSwiftBuild는 빌드 시작 직전에 모든 숨은 심볼릭 링크(`realp
 | **1. 순정 `xcodebuild archive` 클린 기준선** | **904.83초** (`15분 05초`) | `9,260.26초` | `100.0%` (기준) | 334개 타겟 전체 Release `-O` 컴파일, 에셋/스토리보드, `dsymutil` 전체 실행 |
 | **2. HyperSwiftBuild v0.3.0 클린 `archive`** | **234.47초** (`3분 54초`) | **1,228.55초** (`-86.7%` CPU 절감, `7.54배` 효율) | **25.9% (-74.1%, 3.86배 가속)** | 컴파일러 **3,649 / 3,649 (100.0%)** + 리소스 **85 / 85 (100.0%)** 적중 · `481초` 단일 스레드 탐색 병목 & `11 GB` 재복사 제거 |
 
-### 2. 별도 네트워크 원격 허브 및 단일 Mac 3중 동시 빌드 (71개 서브프로젝트 워크스페이스, Debug 스킴)
+### 3. 별도 네트워크 원격 허브 및 단일 Mac 3중 동시 빌드 (71개 서브프로젝트 워크스페이스, Debug 스킴)
 
 | 클린 빌드 시나리오 (매 실행 전 `DerivedData` 완전 삭제) | 실제 걸린 시간 | 순정 대비 단축률 | 측정 메모 |
 | --- | --- | --- | --- |
@@ -193,9 +205,9 @@ HyperSwiftBuild는 빌드 시작 직전에 모든 숨은 심볼릭 링크(`realp
 | `SwiftEmitModule` (모듈 인터페이스) | 70 | 55.03초 | **0.81초** | **-98.5% (67.9배)** |
 | `CompileStoryboard` (`ibtool`) | 11 | 24.11초 | **3.58초** | **-85.2% (6.7배)** |
 
-### 3. 캐시 0% 최초 빌드 가속(`v0.5.0`) 및 서로 다른 프로젝트 형태 교차 검증
+### 4. 캐시 0% 최초 빌드 가속(`v0.5.2`) 및 서로 다른 프로젝트 형태 교차 검증
 
-프로젝트를 **생전 처음 빌드하는 캐시 0% 상태**에서도 **L0 RAM Write-Behind 스토어 버퍼**(캐시 적재 디스크 대기 `0ms`), **Eager WMO 인터페이스 조기 포워딩**, **Long-Pole 유휴 코어 몰아주기(`--adaptive-threads`)**, **Apple SDK 사전 예열(`hyperbuild warmup`)**, **고속 검증 프로파일(`--fast-cold` / `--profile fast`)**, **Run Script 해시 메모이제이션(`hyperbuild script-cache`)**, 그리고 **멀티 맥 분산 컴파일(`--rbe-worker` + `--distributed-compile`)** 로 최초 빌드 시간 자체를 대폭 단축합니다.
+프로젝트를 **생전 처음 빌드하는 캐시 0% 상태**에서도 **L0 RAM Write-Behind 스토어 버퍼**(캐시 적재 디스크 대기 `0ms`), **병렬 WMO + Explicit Module 파이프라이닝**, **Long-Pole 유휴 코어 몰아주기(`--adaptive-threads`)**, **Apple SDK 사전 예열(`hyperbuild warmup`)**, **고속 검증 프로파일(`--fast-cold` / `--profile fast`)**, **Run Script 해시 메모이제이션(`hyperbuild script-cache`)**, 그리고 **멀티 맥 분산 컴파일(`--rbe-worker` + `--distributed-compile`)** 로 최초 빌드 시간 자체를 대폭 단축합니다.
 
 * **10-Target 계층형 프레임워크 DAG (`Release -O` + `dSYM`, 80개 Swift 파일)**: 순정 최초 빌드 `13.92초` → `v0.5.0` 완전 0% 엄격 Cold **`11.49초 (-17.4%, 적재 오버헤드 0ms)`** → `warmup` + `--fast-cold` 신규 프로젝트 첫 빌드(앱 캐시 0%) **`6.34초 (-54.5%, 2.20배 가속)`** → 클린 CAS 히트 **`4.52초 (-67.5%, 3.08배)`**
 * **iOS + watchOS 멀티타겟 `.xcodeproj` (폴더 경로 A에서 굽고 → 전혀 다른 경로 B에서 클린 빌드)**: 순정 `12.84초` → 캐시 없는 첫 빌드 `8.98초 (-30.1%)` → 경로 B 클린 빌드 **`3.48초 (-72.9%, 310/310 = 100.0% 적중)`**, APFS 워크스페이스 복제 **`2.33 ms`**
@@ -225,8 +237,8 @@ curl -fsSL https://raw.githubusercontent.com/Froloth/HyperSwiftBuild/main/script
 ```bash
 git clone https://github.com/Froloth/HyperSwiftBuild.git
 cd HyperSwiftBuild
-./scripts/package-release.sh 0.5.0
-sudo tar -xzf dist/hyperbuild-0.5.0-macos-arm64.tar.gz -C /usr/local --strip-components=0
+./scripts/package-release.sh 0.5.2
+sudo tar -xzf dist/hyperbuild-0.5.2-macos-arm64.tar.gz -C /usr/local --strip-components=0
 ```
 
 ---

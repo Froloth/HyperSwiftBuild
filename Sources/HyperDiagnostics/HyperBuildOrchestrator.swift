@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Originally created and architected by bbdyno (Froloth) - see NOTICE file.
 
+import CryptoKit
 import Darwin
 import Foundation
 import HyperCASProtocol
@@ -146,8 +147,18 @@ public enum HyperBuildOrchestrator {
         let remoteToken = options.remoteTokenOverride ?? resolvedCfg.bearerToken
         let cacheMode: CacheSyncMode = options.cacheModeOverride
             ?? (remoteHub != nil && resolvedCfg.cacheMode == .localOnly ? .readOnly : resolvedCfg.cacheMode)
-        let maxSizeGB = options.maxStorageGBOverride ?? resolvedCfg.maxSizeGB.map { String($0) }
+        let effectiveMaxGB: Double? = {
+            if let raw = options.maxStorageGBOverride, let parsed = Double(raw) {
+                return parsed > 0 ? parsed : nil
+            }
+            if let cfgMax = resolvedCfg.maxSizeGB {
+                return cfgMax > 0 ? cfgMax : nil
+            }
+            return HyperResolvedConfig.defaultLocalMaxSizeGB
+        }()
+        let maxSizeGB = effectiveMaxGB.map { String($0) }
         let l3Dir = options.l3DirOverride ?? resolvedCfg.l3Dir
+        let useRemoteCASService = (cacheMode != .localOnly) || (remoteHub != nil) || (l3Dir != nil)
 
         let profile = options.requestedProfile.resolved(
             xcodeArgs: options.passthroughArgs,
@@ -242,7 +253,10 @@ public enum HyperBuildOrchestrator {
             case .xcodebuild(let rawXcodeArgs):
                 exitStatus = try runXcodebuildProcess(
                     xcodeArgs: rawXcodeArgs,
+                    projectLabel: projectLabel,
                     assignedJobs: lease.assignedJobs,
+                    activeConcurrentBuilds: lease.activeConcurrentBuilds,
+                    useRemoteCASService: useRemoteCASService,
                     plan: plan,
                     options: options,
                     streamToConsole: streamRawToConsole,
@@ -265,18 +279,56 @@ public enum HyperBuildOrchestrator {
         let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
 
         var casDelta: BuildCASTelemetryDelta?
+        let compStats = collector.compilerCacheStats
         if let afterStats = try? await fetchStats(client: client), let beforeStats {
             let dKVHits = max(0, afterStats.kvHits - beforeStats.kvHits)
             let dKVMisses = max(0, afterStats.kvMisses - beforeStats.kvMisses)
             let dCASHits = max(0, afterStats.casHits - beforeStats.casHits)
             let dBytes = max(0, afterStats.bytesServedFromCache - beforeStats.bytesServedFromCache)
-            let directL1 = (dKVHits + dKVMisses == 0) && plan.persistDerivedCaches && exitStatus == 0
+
+            let totalHits: Int
+            let totalMisses: Int
+            let resHits: Int
+            let resMisses: Int
+
+            if !useRemoteCASService && plan.persistDerivedCaches {
+                // Local-only mode: compiler CAS runs directly via in-process L1 mmap (`llvm-cas.noindex`),
+                // while daemon KV queries come strictly from resource shims (`actool`, `ibtool`, `script-cache`).
+                resHits = dKVHits
+                resMisses = dKVMisses
+                totalHits = compStats.hits + resHits
+                totalMisses = compStats.misses + resMisses
+            } else if compStats.hits + compStats.misses > 0 {
+                // Remote Hub / L3 mode: compiler stdout `Cache hit` / `Cache miss` covers both L1 and L2 compiler outcomes.
+                resHits = 0
+                resMisses = 0
+                totalHits = max(compStats.hits, dKVHits)
+                totalMisses = compStats.misses
+            } else {
+                resHits = dKVHits
+                resMisses = dKVMisses
+                totalHits = dKVHits
+                totalMisses = dKVMisses
+            }
+
+            let isIncrementalUpToDate = (totalHits + totalMisses == 0) && exitStatus == 0
             casDelta = BuildCASTelemetryDelta(
-                actionHits: dKVHits,
-                actionMisses: dKVMisses,
+                actionHits: totalHits,
+                actionMisses: totalMisses,
+                compilerHits: compStats.hits,
+                compilerMisses: compStats.misses,
+                resourceHits: resHits,
+                resourceMisses: resMisses,
                 casObjectsServed: dCASHits,
                 bytesServedFromCache: dBytes,
-                directL1MmapHit: directL1
+                directL1MmapHit: isIncrementalUpToDate
+            )
+        } else if compStats.hits + compStats.misses > 0 {
+            casDelta = BuildCASTelemetryDelta(
+                actionHits: compStats.hits,
+                actionMisses: compStats.misses,
+                compilerHits: compStats.hits,
+                compilerMisses: compStats.misses
             )
         }
 
@@ -294,22 +346,24 @@ public enum HyperBuildOrchestrator {
 
         if streamRawToConsole {
             if let cas = casDelta {
-                if cas.directL1MmapHit {
+                if cas.directL1MmapHit && (cas.actionHits + cas.actionMisses == 0) {
                     print(String(
-                        format: "[hyperbuild] Finished in %.2fs (exit %d) | L1 Plugin CAS: direct mmap hit (0 L2 misses) | L2 objects served: %d (%@)",
+                        format: "[hyperbuild] Finished in %.2fs (exit %d) | Incremental build up-to-date (0 recompiles)",
                         seconds,
-                        exitStatus,
-                        cas.casObjectsServed,
-                        formatBytes(cas.bytesServedFromCache)
+                        exitStatus
                     ))
                 } else {
                     print(String(
-                        format: "[hyperbuild] Finished in %.2fs (exit %d) | Action Cache: %d hits / %d misses (%.1f%%) | CAS objects served: %d (%@)",
+                        format: "[hyperbuild] Finished in %.2fs (exit %d) | Cache: %d hits / %d misses (%.1f%%) [Compiler: %d/%d, Resources: %d/%d] | L2 served: %d (%@)",
                         seconds,
                         exitStatus,
                         cas.actionHits,
                         cas.actionMisses,
                         cas.hitRatePercent,
+                        cas.compilerHits,
+                        cas.compilerHits + cas.compilerMisses,
+                        cas.resourceHits,
+                        cas.resourceHits + cas.resourceMisses,
                         cas.casObjectsServed,
                         formatBytes(cas.bytesServedFromCache)
                     ))
@@ -387,34 +441,131 @@ public enum HyperBuildOrchestrator {
         )
     }
 
+    private static func writeTextFileIfChanged(_ content: String, to url: URL) -> String? {
+        let fm = FileManager.default
+        if let existing = try? String(contentsOf: url, encoding: .utf8),
+           existing == content {
+            return canonicalPathPair(for: url.path).realPath
+        }
+        do {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            return canonicalPathPair(for: url.path).realPath
+        } catch {
+            return nil
+        }
+    }
+
+    private static func sanitizeIdentifierSlug(_ raw: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        let mapped = raw.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }
+        let trimmed = String(mapped).trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+        return trimmed.isEmpty ? "default" : trimmed
+    }
+
+    /// Returns true strictly when `xcodeArgs` explicitly targets a non-macOS Apple platform
+    /// (iOS, iPadOS, tvOS, watchOS, visionOS) and does not target macOS or Mac Catalyst.
+    /// Used to safely pin `BUILD_DIR[sdk=macosx*]` for host-built Swift Macro plugin executables
+    /// without redirecting native macOS project build products.
+    public static func isExplicitNonMacOSAppleDestination(_ xcodeArgs: [String]) -> Bool {
+        var destinations: [String] = []
+        var sdks: [String] = []
+        var idx = 0
+        while idx < xcodeArgs.count {
+            let arg = xcodeArgs[idx]
+            if arg == "-destination", idx + 1 < xcodeArgs.count {
+                destinations.append(xcodeArgs[idx + 1].lowercased())
+                idx += 2
+                continue
+            } else if arg.hasPrefix("-destination=") {
+                destinations.append(String(arg.dropFirst("-destination=".count)).lowercased())
+            } else if arg == "-sdk", idx + 1 < xcodeArgs.count {
+                sdks.append(xcodeArgs[idx + 1].lowercased())
+                idx += 2
+                continue
+            }
+            idx += 1
+        }
+
+        for sdk in sdks {
+            if sdk.hasPrefix("macosx") {
+                return false
+            }
+        }
+        for dest in destinations {
+            if dest.contains("platform=macos") || dest.contains("platform=os x") || dest.contains("mac catalyst") {
+                return false
+            }
+        }
+
+        for sdk in sdks {
+            if sdk.hasPrefix("iphone") || sdk.hasPrefix("appletv") || sdk.hasPrefix("watch") || sdk.hasPrefix("xr") {
+                return true
+            }
+        }
+        let nonMacTokens = [
+            "platform=ios",
+            "platform=tvos",
+            "platform=watchos",
+            "platform=visionos",
+            "platform=xros",
+            "iphonesimulator",
+            "iphoneos",
+            "appletvsimulator",
+            "appletvos",
+            "watchsimulator",
+            "watchos",
+            "xrsimulator",
+            "xros"
+        ]
+        for dest in destinations {
+            if nonMacTokens.contains(where: { dest.contains($0) }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func writeExecutableIfChanged(_ content: String, to url: URL) -> String? {
+        let fm = FileManager.default
+        if let existing = try? String(contentsOf: url, encoding: .utf8),
+           existing == content,
+           fm.isExecutableFile(atPath: url.path) {
+            return canonicalPathPair(for: url.path).realPath
+        }
+        do {
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            return canonicalPathPair(for: url.path).realPath
+        } catch {
+            return nil
+        }
+    }
+
     public static func prepareToolWrapperScript(
         socketPath: String,
         hyperbuildBinaryPath: String,
         shimBinaryName: String,
         wrapperBasename: String
     ) -> String? {
-        let selfURL = URL(fileURLWithPath: resolveExecutablePath(hyperbuildBinaryPath)).resolvingSymlinksInPath()
+        let realBin = canonicalPathPair(for: resolveExecutablePath(hyperbuildBinaryPath)).realPath
+        let selfURL = URL(fileURLWithPath: realBin)
         let shimURL = selfURL.deletingLastPathComponent().appendingPathComponent(shimBinaryName)
         guard FileManager.default.isExecutableFile(atPath: shimURL.path) else {
             return nil
         }
-        let wrapperBinDir = URL(fileURLWithPath: socketPath)
+        let realSock = canonicalPathPair(for: socketPath).realPath
+        let wrapperBinDir = URL(fileURLWithPath: realSock)
             .deletingLastPathComponent()
             .appendingPathComponent("tool-shims", isDirectory: true)
         try? FileManager.default.createDirectory(at: wrapperBinDir, withIntermediateDirectories: true)
         let wrapperURL = wrapperBinDir.appendingPathComponent(wrapperBasename)
         let script = """
         #!/bin/sh
-        export HYPERBUILD_CAS_SOCKET="\(socketPath)"
+        export HYPERBUILD_CAS_SOCKET="\(realSock)"
         exec "\(shimURL.path)" "$@"
         """
-        do {
-            try script.write(to: wrapperURL, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wrapperURL.path)
-            return wrapperURL.path
-        } catch {
-            return nil
-        }
+        return writeExecutableIfChanged(script, to: wrapperURL)
     }
 
     public static func prepareCompilerLauncherScript(
@@ -423,26 +574,21 @@ public enum HyperBuildOrchestrator {
         wrapperBasename: String,
         modeFlags: [String]
     ) -> String? {
-        let resolvedBin = resolveExecutablePath(hyperbuildBinaryPath)
+        let resolvedBin = canonicalPathPair(for: resolveExecutablePath(hyperbuildBinaryPath)).realPath
         guard FileManager.default.isExecutableFile(atPath: resolvedBin) else { return nil }
-        let homeURL = URL(fileURLWithPath: socketPath).resolvingSymlinksInPath().deletingLastPathComponent()
+        let realSock = canonicalPathPair(for: socketPath).realPath
+        let homeURL = URL(fileURLWithPath: realSock).deletingLastPathComponent()
         let wrapperDir = homeURL.appendingPathComponent("tool-shims", isDirectory: true)
         try? FileManager.default.createDirectory(at: wrapperDir, withIntermediateDirectories: true)
         let wrapperURL = wrapperDir.appendingPathComponent(wrapperBasename)
         let flagsJoined = modeFlags.map { "\"\($0)\"" }.joined(separator: " ")
         let script = """
         #!/bin/sh
-        export HYPERBUILD_CAS_SOCKET="\(socketPath)"
+        export HYPERBUILD_CAS_SOCKET="\(realSock)"
         export HYPERBUILD_HOME="\(homeURL.path)"
         exec "\(resolvedBin)" compile-launcher \(flagsJoined) -- "$@"
         """
-        do {
-            try script.write(to: wrapperURL, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wrapperURL.path)
-            return wrapperURL.path
-        } catch {
-            return nil
-        }
+        return writeExecutableIfChanged(script, to: wrapperURL)
     }
 
     public static func prepareSwiftCompilerLauncherScript(
@@ -451,38 +597,35 @@ public enum HyperBuildOrchestrator {
         adaptiveThreads: Bool,
         distributed: Bool
     ) -> String? {
-        let resolvedBin = resolveExecutablePath(hyperbuildBinaryPath)
+        let resolvedBin = canonicalPathPair(for: resolveExecutablePath(hyperbuildBinaryPath)).realPath
         guard FileManager.default.isExecutableFile(atPath: resolvedBin) else { return nil }
         let realSwiftc = "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
         let swiftCompiler = FileManager.default.isExecutableFile(atPath: realSwiftc) ? realSwiftc : "/usr/bin/swiftc"
         var flags: [String] = []
         if adaptiveThreads { flags.append("--adaptive-threads") }
         if distributed { flags.append("--distributed") }
-        let homeURL = URL(fileURLWithPath: socketPath).resolvingSymlinksInPath().deletingLastPathComponent()
+        let realSock = canonicalPathPair(for: socketPath).realPath
+        let homeURL = URL(fileURLWithPath: realSock).deletingLastPathComponent()
         let wrapperDir = homeURL.appendingPathComponent("tool-shims", isDirectory: true)
         try? FileManager.default.createDirectory(at: wrapperDir, withIntermediateDirectories: true)
         let wrapperURL = wrapperDir.appendingPathComponent("hyperbuild-swiftc-launcher")
         let flagsJoined = flags.map { "\"\($0)\"" }.joined(separator: " ")
         let script = """
         #!/bin/sh
-        export HYPERBUILD_CAS_SOCKET="\(socketPath)"
+        export HYPERBUILD_CAS_SOCKET="\(realSock)"
         export HYPERBUILD_HOME="\(homeURL.path)"
         exec "\(resolvedBin)" compile-launcher \(flagsJoined) -- "\(swiftCompiler)" "$@"
         """
-        do {
-            try script.write(to: wrapperURL, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wrapperURL.path)
-            return wrapperURL.path
-        } catch {
-            return nil
-        }
+        return writeExecutableIfChanged(script, to: wrapperURL)
     }
 
     public static func generateIDEXCConfigContent(
         socketPath: String,
-        hyperbuildBinaryPath: String
+        hyperbuildBinaryPath: String,
+        includeRemoteService: Bool? = nil
     ) -> String {
-        let l1HomeURL = URL(fileURLWithPath: socketPath).resolvingSymlinksInPath().deletingLastPathComponent()
+        let realSock = canonicalPathPair(for: socketPath).realPath
+        let l1HomeURL = URL(fileURLWithPath: realSock).deletingLastPathComponent()
         let casDir = l1HomeURL.appendingPathComponent("llvm-cas.noindex", isDirectory: true)
         let sdkExpDir = l1HomeURL.appendingPathComponent("sdk-explicit-modules.noindex", isDirectory: true)
         let statDir = l1HomeURL.appendingPathComponent("sdk-stat-caches", isDirectory: true)
@@ -490,8 +633,21 @@ public enum HyperBuildOrchestrator {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
 
+        let resolvedCfg = HyperResolvedConfig.load()
+        let wantRemoteService = includeRemoteService
+            ?? ((resolvedCfg.cacheMode != .localOnly) || (resolvedCfg.remoteHub != nil) || (resolvedCfg.l3Dir != nil))
+
+        let remoteServiceLines: String = if wantRemoteService {
+            """
+            COMPILATION_CACHE_ENABLE_DETACHED_KEY_QUERIES = YES
+            COMPILATION_CACHE_REMOTE_SERVICE_PATH = \(socketPath)
+            """
+        } else {
+            "// Local-only CAS mode: direct L1 mmap without duplicate L2 compiler uploads"
+        }
+
         let actoolLine: String = if let actoolWrapper = prepareToolWrapperScript(
-            socketPath: socketPath,
+            socketPath: realSock,
             hyperbuildBinaryPath: hyperbuildBinaryPath,
             shimBinaryName: "hyperbuild-actool",
             wrapperBasename: "actool"
@@ -502,7 +658,7 @@ public enum HyperBuildOrchestrator {
         }
 
         let ibtoolLine: String = if let ibtoolWrapper = prepareToolWrapperScript(
-            socketPath: socketPath,
+            socketPath: realSock,
             hyperbuildBinaryPath: hyperbuildBinaryPath,
             shimBinaryName: "hyperbuild-ibtool",
             wrapperBasename: "ibtool"
@@ -520,10 +676,9 @@ public enum HyperBuildOrchestrator {
         // Profile: ide (IndexStore, LLDB Debug Incremental & SwiftUI Previews safe)
         COMPILATION_CACHE_ENABLE_CACHING = YES
         COMPILATION_CACHE_ENABLE_PLUGIN = YES
-        COMPILATION_CACHE_ENABLE_DETACHED_KEY_QUERIES = YES
         COMPILATION_CACHE_CAS_PATH = \(casDir.path)
         COMPILATION_CACHE_KEEP_CAS_DIRECTORY = YES
-        COMPILATION_CACHE_REMOTE_SERVICE_PATH = \(socketPath)
+        \(remoteServiceLines)
         SDK_EXPLICIT_MODULES_OUTPUT_PATH = \(sdkExpDir.path)
         SDK_STAT_CACHE_DIR = \(statDir.path)
         SWIFT_USE_PARALLEL_WHOLE_MODULE_OPTIMIZATION = YES
@@ -536,8 +691,8 @@ public enum HyperBuildOrchestrator {
         SWIFT_ENABLE_PROJECT_PREFIX_MAPPING = YES
         CLANG_ENABLE_PREFIX_MAPPING = YES
         CLANG_ENABLE_PROJECT_PREFIX_MAPPING = YES
-        SWIFT_OTHER_PREFIX_MAPPINGS = $(inherited) $(OBJROOT)=/^objroot $(SYMROOT)=/^symroot $(DERIVED_DATA_DIR)=/^dd $(PROJECT_DIR)=/^ws $(SRCROOT)=/^ws
-        CLANG_OTHER_PREFIX_MAPPINGS = $(inherited) $(OBJROOT)=/^objroot $(SYMROOT)=/^symroot $(DERIVED_DATA_DIR)=/^dd $(PROJECT_DIR)=/^ws $(SRCROOT)=/^ws
+        SWIFT_OTHER_PREFIX_MAPPINGS = $(inherited) $(OBJROOT)=/^objroot $(SYMROOT)=/^symroot $(PROJECT_DIR)=/^ws $(SRCROOT)=/^ws
+        CLANG_OTHER_PREFIX_MAPPINGS = $(inherited) $(OBJROOT)=/^objroot $(SYMROOT)=/^symroot $(PROJECT_DIR)=/^ws $(SRCROOT)=/^ws
         \(actoolLine)
         \(ibtoolLine)
         """
@@ -661,26 +816,73 @@ public enum HyperBuildOrchestrator {
         )
     }
 
+    private struct DerivedDataSessionMarker: Codable, Equatable {
+        var managed: Bool
+        var forceWholeModule: Bool
+        var disableIndexStore: Bool
+        var useRemoteCASService: Bool
+        var hostMacroBuildDir: String?
+    }
+
     private static func runXcodebuildProcess(
         xcodeArgs: [String],
+        projectLabel: String,
         assignedJobs: Int,
+        activeConcurrentBuilds: Int,
+        useRemoteCASService: Bool,
         plan: ProfileSettingsPlan,
         options: HyperBuildRequestOptions,
         streamToConsole: Bool,
         collector: HyperDiagnosticsCollector
     ) throws -> Int32 {
         var normalizedXcodeArgs = xcodeArgs
-        for pathFlag in ["-derivedDataPath", "-workspace", "-project"] {
+        var originalDerivedDataVariants: [String] = []
+        for pathFlag in ["-derivedDataPath", "-workspace", "-project", "-clonedSourcePackagesDirPath"] {
             if let flagIdx = normalizedXcodeArgs.firstIndex(of: pathFlag), flagIdx + 1 < normalizedXcodeArgs.count {
                 let rawPath = normalizedXcodeArgs[flagIdx + 1]
                 let absPath = rawPath.hasPrefix("/")
                     ? rawPath
                     : options.workingDirectory.appendingPathComponent(rawPath).path
+                let pair = canonicalPathPair(for: absPath, createDirectory: pathFlag == "-derivedDataPath")
                 if pathFlag == "-derivedDataPath" {
-                    try? FileManager.default.createDirectory(atPath: absPath, withIntermediateDirectories: true)
+                    originalDerivedDataVariants = pair.allVariants
                 }
-                let resolvedPath = URL(fileURLWithPath: absPath).resolvingSymlinksInPath().path
-                normalizedXcodeArgs[flagIdx + 1] = resolvedPath
+                normalizedXcodeArgs[flagIdx + 1] = pair.realPath
+            }
+        }
+
+        let effectiveDD = resolveEffectiveDerivedDataPaths(
+            normalizedXcodeArgs: normalizedXcodeArgs,
+            explicitVariants: originalDerivedDataVariants,
+            workingDirectory: options.workingDirectory
+        )
+
+        let isExplicitCleanAction = normalizedXcodeArgs.contains("clean")
+        let buildDBPath = URL(fileURLWithPath: effectiveDD.realPath)
+            .appendingPathComponent("Build/Intermediates.noindex/XCBuildData/build.db").path
+        let markerURL = URL(fileURLWithPath: effectiveDD.realPath)
+            .appendingPathComponent(".hyperbuild-session.json")
+        let hasExistingBuildDB = !isExplicitCleanAction && FileManager.default.fileExists(atPath: buildDBPath)
+        let existingMarker: DerivedDataSessionMarker? = {
+            guard let data = try? Data(contentsOf: markerURL) else { return nil }
+            return try? JSONDecoder().decode(DerivedDataSessionMarker.self, from: data)
+        }()
+
+        // Preserve existing unmanaged plain-Xcode `DerivedData` on auto-profile incremental builds so we never
+        // invalidate 300+ already-built targets by flipping compilation/explicit-module flags mid-session.
+        let preserveUnmanagedIncremental = hasExistingBuildDB
+            && existingMarker == nil
+            && options.requestedProfile == .auto
+            && options.explicitEnableWholeModule == nil
+            && options.fastColdOverride == nil
+
+        var effectivePlan = plan
+        if hasExistingBuildDB, let existingMarker, options.requestedProfile == .auto {
+            if options.explicitEnableWholeModule == nil {
+                effectivePlan.forceWholeModule = existingMarker.forceWholeModule
+            }
+            if options.explicitDisableIndexStore == nil {
+                effectivePlan.disableIndexStore = existingMarker.disableIndexStore
             }
         }
 
@@ -689,7 +891,9 @@ public enum HyperBuildOrchestrator {
         let userSpecifiedParallelTargets = normalizedXcodeArgs.contains("-parallelizeTargets")
 
         finalArgs.append(contentsOf: normalizedXcodeArgs)
-        if !userSpecifiedJobs {
+        // On warm single-tenant incremental builds (`hasExistingBuildDB`), let SWBBuildService use its native
+        // I/O-balanced scheduler for Run Script phases unless concurrent builds require Governor throttling.
+        if !userSpecifiedJobs && (!hasExistingBuildDB || activeConcurrentBuilds > 1) {
             finalArgs.append(contentsOf: ["-jobs", "\(assignedJobs)"])
         }
         if !userSpecifiedParallelTargets {
@@ -697,13 +901,14 @@ public enum HyperBuildOrchestrator {
         }
         finalArgs.append("-IDEPackageEnablePrebuilts=YES")
 
-        let l1HomeURL = URL(fileURLWithPath: options.socketPath).resolvingSymlinksInPath().deletingLastPathComponent()
+        let realSocketPath = canonicalPathPair(for: options.socketPath).realPath
+        let l1HomeURL = URL(fileURLWithPath: realSocketPath).deletingLastPathComponent()
         let persistentPluginCASDir = l1HomeURL.appendingPathComponent("llvm-cas.noindex", isDirectory: true)
         let persistentSDKExplicitDir = l1HomeURL.appendingPathComponent("sdk-explicit-modules.noindex", isDirectory: true)
         let persistentStatCacheRootDir = l1HomeURL.appendingPathComponent("sdk-stat-caches", isDirectory: true)
         let persistentStatSubdir = persistentStatCacheRootDir.appendingPathComponent("SDKStatCaches.noindex", isDirectory: true)
 
-        if plan.persistDerivedCaches {
+        if effectivePlan.persistDerivedCaches {
             for dir in [persistentPluginCASDir, persistentSDKExplicitDir, persistentStatCacheRootDir, persistentStatSubdir] {
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             }
@@ -719,128 +924,168 @@ public enum HyperBuildOrchestrator {
             }
         }
 
-        var injectedSettings: [String] = [
-            "COMPILATION_CACHE_ENABLE_CACHING=YES",
-            "COMPILATION_CACHE_ENABLE_PLUGIN=YES",
-            "COMPILATION_CACHE_ENABLE_DETACHED_KEY_QUERIES=YES",
-            "COMPILATION_CACHE_REMOTE_SERVICE_PATH=\(options.socketPath)",
-            "SWIFT_ENABLE_COMPILE_CACHE=YES",
-            "CLANG_ENABLE_COMPILE_CACHE=YES",
-            "SWIFT_USE_INTEGRATED_DRIVER=YES",
-            "SWIFT_ENABLE_EXPLICIT_MODULES=YES",
-            "SWIFT_ENABLE_PREFIX_MAPPING=YES",
-            "SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES",
-            "CLANG_ENABLE_PREFIX_MAPPING=YES",
-            "CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES"
-        ]
-        if plan.forceWholeModule {
-            injectedSettings.append("SWIFT_COMPILATION_MODE=wholemodule")
-        }
-        if plan.enableParallelWMO {
-            injectedSettings.append("SWIFT_USE_PARALLEL_WHOLE_MODULE_OPTIMIZATION=YES")
-        }
-        // Note: Do NOT inject SWIFT_USE_PARALLEL_WMO_TARGETS or SWIFT_EAGER_MODULE_EMISSION_IN_WMO alongside
-        // SWIFT_ENABLE_EXPLICIT_MODULES=YES: SWBBuildService already pipelines SwiftEmitModule separately in
-        // explicit-module mode, whereas those legacy WMO target flags drop inter-target SwiftEmitModule barriers
-        // and cause downstream umbrella targets to scan before upstream .swiftmodule artifacts exist.
-        if plan.validateClangModulesOnce {
-            injectedSettings.append("SWIFT_VALIDATE_CLANG_MODULES_ONCE_PER_BUILD_SESSION=YES")
-        }
-        if plan.fuseBuildPhases {
-            injectedSettings.append("FUSE_BUILD_PHASES=YES")
-        }
-        if plan.fuseBuildScriptPhases {
-            injectedSettings.append("FUSE_BUILD_SCRIPT_PHASES=YES")
-        }
-        if plan.eagerLinking {
-            injectedSettings.append("EAGER_LINKING=YES")
-        }
-        if plan.skipLinkerDeduplication {
-            injectedSettings.append("LD_DONT_RUN_DEDUPLICATION=YES")
-        }
-        if plan.skipDsymGeneration {
-            injectedSettings.append("DEBUG_INFORMATION_FORMAT=dwarf")
-            injectedSettings.append("DWARF_DSYM_FILE_SHOULD_ACCOMPANY_PRODUCT=NO")
-        }
-        if plan.skipAppIntentsMetadata {
-            injectedSettings.append("LM_SKIP_METADATA_EXTRACTION=YES")
-        }
-        if plan.persistDerivedCaches {
-            injectedSettings.append(contentsOf: [
-                "COMPILATION_CACHE_CAS_PATH=\(persistentPluginCASDir.path)",
-                "COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES",
-                "SDK_EXPLICIT_MODULES_OUTPUT_PATH=\(persistentSDKExplicitDir.path)",
-                "SDK_STAT_CACHE_DIR=\(persistentStatCacheRootDir.path)"
-            ])
-        }
-        if options.forceExplicitClang {
-            injectedSettings.append("CLANG_ENABLE_EXPLICIT_MODULES=YES")
-        }
-        if plan.disableIndexStore {
-            injectedSettings.append("COMPILER_INDEX_STORE_ENABLE=NO")
-        }
-        if plan.distributedCompile,
-           let clangLauncher = prepareCompilerLauncherScript(
-               socketPath: options.socketPath,
-               hyperbuildBinaryPath: options.hyperbuildBinaryPath,
-               wrapperBasename: "hyperbuild-cc-launcher",
-               modeFlags: ["--distributed"]
-           ) {
-            injectedSettings.append("C_COMPILER_LAUNCHER=\(clangLauncher)")
-            injectedSettings.append("CLANG_ENABLE_EXPLICIT_MODULES_WITH_COMPILER_LAUNCHER=YES")
-        }
-        if (plan.adaptiveWMOThreads || plan.distributedCompile),
-           let swiftLauncher = prepareSwiftCompilerLauncherScript(
-               socketPath: options.socketPath,
-               hyperbuildBinaryPath: options.hyperbuildBinaryPath,
-               adaptiveThreads: plan.adaptiveWMOThreads,
-               distributed: plan.distributedCompile
-           ) {
-            injectedSettings.append("SWIFT_EXEC=\(swiftLauncher)")
-        }
-        if plan.enableActoolCache,
-           let actoolWrapper = prepareToolWrapperScript(
-               socketPath: options.socketPath,
-               hyperbuildBinaryPath: options.hyperbuildBinaryPath,
-               shimBinaryName: "hyperbuild-actool",
-               wrapperBasename: "actool"
-           ) {
-            injectedSettings.append("ASSETCATALOG_EXEC=\(actoolWrapper)")
-        }
-        if plan.enableIbtoolCache,
-           let ibtoolWrapper = prepareToolWrapperScript(
-               socketPath: options.socketPath,
-               hyperbuildBinaryPath: options.hyperbuildBinaryPath,
-               shimBinaryName: "hyperbuild-ibtool",
-               wrapperBasename: "ibtool"
-           ) {
-            injectedSettings.append("IBC_EXEC=\(ibtoolWrapper)")
-        }
-
-        var extraPrefixMappings: [String] = [
-            "$(OBJROOT)=/^objroot",
-            "$(SYMROOT)=/^symroot",
-            "$(DERIVED_DATA_DIR)=/^dd"
-        ]
-        if let ddRoot = extractOptionValue("-derivedDataPath", in: normalizedXcodeArgs) {
-            let resolvedDD = URL(fileURLWithPath: ddRoot).resolvingSymlinksInPath().path
-            extraPrefixMappings.append("\(resolvedDD)=/^dd")
-            let stdDD = URL(fileURLWithPath: ddRoot).standardizedFileURL.path
-            if stdDD != resolvedDD {
-                extraPrefixMappings.append("\(stdDD)=/^dd")
+        let effectiveUseRemoteService: Bool = {
+            if hasExistingBuildDB, let existingMarker {
+                return existingMarker.useRemoteCASService
             }
-        }
-        let wsRoot = inferWorkspaceRoot(from: normalizedXcodeArgs, fallbackDir: options.workingDirectory)
-        let resolvedWS = URL(fileURLWithPath: wsRoot).resolvingSymlinksInPath().path
-        extraPrefixMappings.append("\(resolvedWS)=/^ws")
-        let stdWS = URL(fileURLWithPath: wsRoot).standardizedFileURL.path
-        if stdWS != resolvedWS {
-            extraPrefixMappings.append("\(stdWS)=/^ws")
-        }
+            return useRemoteCASService || !effectivePlan.persistDerivedCaches
+        }()
 
-        let joinedMappings = extraPrefixMappings.joined(separator: " ")
-        injectedSettings.append("SWIFT_OTHER_PREFIX_MAPPINGS=\(joinedMappings)")
-        injectedSettings.append("CLANG_OTHER_PREFIX_MAPPINGS=\(joinedMappings)")
+        let projectSlug = sanitizeIdentifierSlug(projectLabel)
+        let effectiveHostMacroBuildDir: String? = {
+            if preserveUnmanagedIncremental {
+                return nil
+            }
+            if hasExistingBuildDB, let existingMarker {
+                return existingMarker.hostMacroBuildDir
+            }
+            guard effectivePlan.persistDerivedCaches,
+                  activeConcurrentBuilds <= 1,
+                  isExplicitNonMacOSAppleDestination(normalizedXcodeArgs) else {
+                return nil
+            }
+            let hostDirURL = l1HomeURL
+                .appendingPathComponent("host-macro-products.noindex", isDirectory: true)
+                .appendingPathComponent(projectSlug, isDirectory: true)
+            return canonicalPathPair(for: hostDirURL.path, createDirectory: true).realPath
+        }()
+
+        var injectedSettings: [String] = []
+        if !preserveUnmanagedIncremental {
+            injectedSettings.append(contentsOf: [
+                "COMPILATION_CACHE_ENABLE_CACHING=YES",
+                "COMPILATION_CACHE_ENABLE_PLUGIN=YES",
+                "SWIFT_ENABLE_COMPILE_CACHE=YES",
+                "CLANG_ENABLE_COMPILE_CACHE=YES",
+                "SWIFT_USE_INTEGRATED_DRIVER=YES",
+                "SWIFT_ENABLE_EXPLICIT_MODULES=YES",
+                "SWIFT_ENABLE_PREFIX_MAPPING=YES",
+                "SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES",
+                "CLANG_ENABLE_PREFIX_MAPPING=YES",
+                "CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES"
+            ])
+            if effectiveUseRemoteService {
+                injectedSettings.append("COMPILATION_CACHE_ENABLE_DETACHED_KEY_QUERIES=YES")
+                injectedSettings.append("COMPILATION_CACHE_REMOTE_SERVICE_PATH=\(realSocketPath)")
+            }
+            if effectivePlan.forceWholeModule {
+                injectedSettings.append("SWIFT_COMPILATION_MODE=wholemodule")
+            }
+            if effectivePlan.enableParallelWMO {
+                injectedSettings.append("SWIFT_USE_PARALLEL_WHOLE_MODULE_OPTIMIZATION=YES")
+            }
+            // Note: Do NOT inject SWIFT_USE_PARALLEL_WMO_TARGETS or SWIFT_EAGER_MODULE_EMISSION_IN_WMO alongside
+            // SWIFT_ENABLE_EXPLICIT_MODULES=YES: SWBBuildService already pipelines SwiftEmitModule separately in
+            // explicit-module mode, whereas those legacy WMO target flags drop inter-target SwiftEmitModule barriers
+            // and cause downstream umbrella targets to scan before upstream .swiftmodule artifacts exist.
+            if effectivePlan.validateClangModulesOnce {
+                injectedSettings.append("SWIFT_VALIDATE_CLANG_MODULES_ONCE_PER_BUILD_SESSION=YES")
+            }
+            if effectivePlan.fuseBuildPhases {
+                injectedSettings.append("FUSE_BUILD_PHASES=YES")
+            }
+            if effectivePlan.fuseBuildScriptPhases {
+                injectedSettings.append("FUSE_BUILD_SCRIPT_PHASES=YES")
+            }
+            if effectivePlan.eagerLinking {
+                injectedSettings.append("EAGER_LINKING=YES")
+            }
+            if effectivePlan.skipLinkerDeduplication {
+                injectedSettings.append("LD_DONT_RUN_DEDUPLICATION=YES")
+            }
+            if effectivePlan.skipDsymGeneration {
+                injectedSettings.append("DEBUG_INFORMATION_FORMAT=dwarf")
+                injectedSettings.append("DWARF_DSYM_FILE_SHOULD_ACCOMPANY_PRODUCT=NO")
+            }
+            if effectivePlan.skipAppIntentsMetadata {
+                injectedSettings.append("LM_SKIP_METADATA_EXTRACTION=YES")
+            }
+            if effectivePlan.persistDerivedCaches {
+                injectedSettings.append(contentsOf: [
+                    "COMPILATION_CACHE_CAS_PATH=\(persistentPluginCASDir.path)",
+                    "COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES",
+                    "SDK_EXPLICIT_MODULES_OUTPUT_PATH=\(persistentSDKExplicitDir.path)",
+                    "SDK_STAT_CACHE_DIR=\(persistentStatCacheRootDir.path)"
+                ])
+            }
+            if options.forceExplicitClang {
+                injectedSettings.append("CLANG_ENABLE_EXPLICIT_MODULES=YES")
+            }
+            if effectivePlan.disableIndexStore {
+                injectedSettings.append("COMPILER_INDEX_STORE_ENABLE=NO")
+            }
+            if effectivePlan.distributedCompile,
+               let clangLauncher = prepareCompilerLauncherScript(
+                   socketPath: realSocketPath,
+                   hyperbuildBinaryPath: options.hyperbuildBinaryPath,
+                   wrapperBasename: "hyperbuild-cc-launcher",
+                   modeFlags: ["--distributed"]
+               ) {
+                injectedSettings.append("C_COMPILER_LAUNCHER=\(clangLauncher)")
+                injectedSettings.append("CLANG_ENABLE_EXPLICIT_MODULES_WITH_COMPILER_LAUNCHER=YES")
+            }
+            if (effectivePlan.adaptiveWMOThreads || effectivePlan.distributedCompile),
+               let swiftLauncher = prepareSwiftCompilerLauncherScript(
+                   socketPath: realSocketPath,
+                   hyperbuildBinaryPath: options.hyperbuildBinaryPath,
+                   adaptiveThreads: effectivePlan.adaptiveWMOThreads,
+                   distributed: effectivePlan.distributedCompile
+               ) {
+                injectedSettings.append("SWIFT_EXEC=\(swiftLauncher)")
+            }
+            if effectivePlan.enableActoolCache,
+               let actoolWrapper = prepareToolWrapperScript(
+                   socketPath: realSocketPath,
+                   hyperbuildBinaryPath: options.hyperbuildBinaryPath,
+                   shimBinaryName: "hyperbuild-actool",
+                   wrapperBasename: "actool"
+               ) {
+                injectedSettings.append("ASSETCATALOG_EXEC=\(actoolWrapper)")
+            }
+            if effectivePlan.enableIbtoolCache,
+               let ibtoolWrapper = prepareToolWrapperScript(
+                   socketPath: realSocketPath,
+                   hyperbuildBinaryPath: options.hyperbuildBinaryPath,
+                   shimBinaryName: "hyperbuild-ibtool",
+                   wrapperBasename: "ibtool"
+               ) {
+                injectedSettings.append("IBC_EXEC=\(ibtoolWrapper)")
+            }
+
+            // Dual POSIX realpath + symlink prefix mappings (`/^objroot`, `/^symroot`, `/^dd`, `/^ws`).
+            // Never emit `$(DERIVED_DATA_DIR)=/^dd` (non-existent Xcode build variable that expands to empty `=/^dd`).
+            var extraPrefixMappings: [String] = [
+                "$(OBJROOT)=/^objroot",
+                "$(SYMROOT)=/^symroot"
+            ]
+            var seenMappings: Set<String> = Set(extraPrefixMappings)
+            for ddVariant in effectiveDD.allVariants where !ddVariant.isEmpty {
+                let entry = "\(ddVariant)=/^dd"
+                if seenMappings.insert(entry).inserted {
+                    extraPrefixMappings.append(entry)
+                }
+            }
+            let wsRoot = inferWorkspaceRoot(from: normalizedXcodeArgs, fallbackDir: options.workingDirectory)
+            let wsPair = canonicalPathPair(for: wsRoot)
+            for wsVariant in wsPair.allVariants where !wsVariant.isEmpty {
+                let entry = "\(wsVariant)=/^ws"
+                if seenMappings.insert(entry).inserted {
+                    extraPrefixMappings.append(entry)
+                }
+            }
+            if let hostMacroDir = effectiveHostMacroBuildDir {
+                for hostVariant in canonicalPathPair(for: hostMacroDir).allVariants where !hostVariant.isEmpty {
+                    let entry = "\(hostVariant)=/^host_products"
+                    if seenMappings.insert(entry).inserted {
+                        extraPrefixMappings.append(entry)
+                    }
+                }
+            }
+
+            let joinedMappings = extraPrefixMappings.joined(separator: " ")
+            injectedSettings.append("SWIFT_OTHER_PREFIX_MAPPINGS=\(joinedMappings)")
+            injectedSettings.append("CLANG_OTHER_PREFIX_MAPPINGS=\(joinedMappings)")
+        }
 
         let userKeys = Set(xcodeArgs.compactMap { arg -> String? in
             guard let eq = arg.firstIndex(of: "="), !arg.hasPrefix("-") else { return nil }
@@ -854,24 +1099,66 @@ public enum HyperBuildOrchestrator {
         }
 
         let buildDerivedDataPath = extractOptionValue("-derivedDataPath", in: normalizedXcodeArgs)
-        if !plan.persistDerivedCaches, let ddPath = buildDerivedDataPath {
+        if !effectivePlan.persistDerivedCaches, let ddPath = buildDerivedDataPath {
             seedSDKStatCaches(from: persistentStatSubdir, intoDerivedData: URL(fileURLWithPath: ddPath))
+        }
+
+        var env = ProcessInfo.processInfo.environment
+        env["HYPERBUILD_SHIM_BYPASS"] = "1"
+        env["HYPERBUILD_CAS_SOCKET"] = realSocketPath
+
+        // Pin `BUILD_DIR[sdk=macosx*]` via idempotent `.xcconfig` when building non-macOS targets so
+        // SWBCore's hardcoded `-Xfrontend -load-plugin-executable -Xfrontend <path>` for host-built Swift
+        // Macro plugins stays invariant across different `-derivedDataPath` directories (`100.0%` CAS hit).
+        if let hostMacroDir = effectiveHostMacroBuildDir {
+            let shimsDir = l1HomeURL.appendingPathComponent("tool-shims", isDirectory: true)
+            if let xcIdx = finalArgs.firstIndex(of: "-xcconfig"), xcIdx + 1 < finalArgs.count {
+                let rawUserXC = finalArgs[xcIdx + 1]
+                let absUserXC = rawUserXC.hasPrefix("/")
+                    ? rawUserXC
+                    : options.workingDirectory.appendingPathComponent(rawUserXC).path
+                let realUserXC = canonicalPathPair(for: absUserXC).realPath
+                let wrapperURL = shimsDir.appendingPathComponent("host-macro-\(projectSlug)-cli.xcconfig")
+                let content = """
+                #include "\(realUserXC)"
+                BUILD_DIR[sdk=macosx*] = \(hostMacroDir)
+                """
+                if let written = writeTextFileIfChanged(content, to: wrapperURL) {
+                    finalArgs[xcIdx + 1] = written
+                }
+            } else {
+                let wrapperURL = shimsDir.appendingPathComponent("host-macro-\(projectSlug).xcconfig")
+                let wrapperRealCandidate = canonicalPathPair(for: wrapperURL.path).realPath
+                var lines: [String] = []
+                if let existingEnvXC = env["XCODE_XCCONFIG_FILE"],
+                   !existingEnvXC.isEmpty,
+                   canonicalPathPair(for: existingEnvXC).realPath != wrapperRealCandidate {
+                    let absEnvXC = existingEnvXC.hasPrefix("/")
+                        ? existingEnvXC
+                        : options.workingDirectory.appendingPathComponent(existingEnvXC).path
+                    lines.append("#include? \"\(canonicalPathPair(for: absEnvXC).realPath)\"")
+                }
+                lines.append("BUILD_DIR[sdk=macosx*] = \(hostMacroDir)")
+                let content = lines.joined(separator: "\n") + "\n"
+                if let written = writeTextFileIfChanged(content, to: wrapperURL) {
+                    env["XCODE_XCCONFIG_FILE"] = written
+                }
+            }
         }
 
         let cacheSessionBin = "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/cache-build-session"
         let executablePath: String
         let processArgs: [String]
-        if options.useSharedScanner && FileManager.default.isExecutableFile(atPath: cacheSessionBin) {
+        // Use Apple's `cache-build-session` shared stat/dependency scanner on clean builds for ~2x faster
+        // cold header/module scanning, and bypass it automatically on warm incremental builds (`hasExistingBuildDB`)
+        // so `LLVM_CACHE_BUILD_SESSION_ID` never invalidates `ProcessInfoPlistFile` across incremental runs.
+        if options.useSharedScanner && !hasExistingBuildDB && FileManager.default.isExecutableFile(atPath: cacheSessionBin) {
             executablePath = cacheSessionBin
             processArgs = ["/usr/bin/xcrun", "xcodebuild"] + finalArgs
         } else {
             executablePath = "/usr/bin/xcrun"
             processArgs = ["xcodebuild"] + finalArgs
         }
-
-        var env = ProcessInfo.processInfo.environment
-        env["HYPERBUILD_SHIM_BYPASS"] = "1"
-        env["HYPERBUILD_CAS_SOCKET"] = options.socketPath
 
         let exitStatus = try runMonitoredProcess(
             executablePath: executablePath,
@@ -882,7 +1169,24 @@ public enum HyperBuildOrchestrator {
             collector: collector
         )
 
-        if !plan.persistDerivedCaches, let ddPath = buildDerivedDataPath, exitStatus == 0 {
+        if !preserveUnmanagedIncremental && exitStatus == 0 {
+            let newMarker = DerivedDataSessionMarker(
+                managed: true,
+                forceWholeModule: effectivePlan.forceWholeModule,
+                disableIndexStore: effectivePlan.disableIndexStore,
+                useRemoteCASService: effectiveUseRemoteService,
+                hostMacroBuildDir: effectiveHostMacroBuildDir
+            )
+            if let encoded = try? JSONEncoder().encode(newMarker) {
+                try? FileManager.default.createDirectory(
+                    at: markerURL.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try? encoded.write(to: markerURL, options: .atomic)
+            }
+        }
+
+        if !effectivePlan.persistDerivedCaches, let ddPath = buildDerivedDataPath, exitStatus == 0 {
             harvestSDKStatCaches(fromDerivedData: URL(fileURLWithPath: ddPath), into: persistentStatSubdir)
         }
         return exitStatus
@@ -1012,6 +1316,138 @@ public enum HyperBuildOrchestrator {
             }
         }
         return raw
+    }
+
+    /// True POSIX `Darwin.realpath(3)` resolver returning BOTH the physical kernel path (`/private/tmp/...`,
+    /// `/private/var/...`) AND any distinct symlink/standardized spelling (`/tmp/...`, `/var/...`).
+    /// Avoids Foundation `URL.resolvingSymlinksInPath()` stripping `/private`, which broke Clang VFS/module-map prefix maps.
+    public static func canonicalPathPair(
+        for rawPath: String,
+        createDirectory: Bool = false
+    ) -> (realPath: String, allVariants: [String]) {
+        let stdPath = URL(fileURLWithPath: rawPath).standardizedFileURL.path
+        if createDirectory {
+            try? FileManager.default.createDirectory(atPath: stdPath, withIntermediateDirectories: true)
+        }
+
+        let realPath = posixRealPath(stdPath)
+        var variants: [String] = []
+        var seen: Set<String> = []
+        let candidates: [String] = {
+            var list = [realPath, stdPath, URL(fileURLWithPath: stdPath).resolvingSymlinksInPath().path]
+            if realPath.hasPrefix("/private/tmp/") {
+                list.append(String(realPath.dropFirst("/private".count)))
+            } else if realPath == "/private/tmp" {
+                list.append("/tmp")
+            }
+            if realPath.hasPrefix("/private/var/") {
+                list.append(String(realPath.dropFirst("/private".count)))
+            } else if realPath == "/private/var" {
+                list.append("/var")
+            }
+            return list
+        }()
+
+        for c in candidates where !c.isEmpty {
+            if seen.insert(c).inserted {
+                variants.append(c)
+            }
+        }
+        return (realPath, variants)
+    }
+
+    private static func posixRealPath(_ stdPath: String) -> String {
+        if let resolvedPtr = Darwin.realpath(stdPath, nil) {
+            defer { Darwin.free(resolvedPtr) }
+            return String(cString: resolvedPtr)
+        }
+        // Walk up to deepest existing ancestor so non-existent leaf directories under `/tmp` still resolve `/private/tmp`!
+        var probeURL = URL(fileURLWithPath: stdPath)
+        var tailComponents: [String] = []
+        for _ in 0 ..< 64 {
+            let parent = probeURL.deletingLastPathComponent()
+            if parent.path == probeURL.path { break }
+            tailComponents.append(probeURL.lastPathComponent)
+            probeURL = parent
+            if let resolvedPtr = Darwin.realpath(probeURL.path, nil) {
+                defer { Darwin.free(resolvedPtr) }
+                var base = URL(fileURLWithPath: String(cString: resolvedPtr))
+                for comp in tailComponents.reversed() {
+                    base.appendPathComponent(comp)
+                }
+                return base.path
+            }
+        }
+        return stdPath
+    }
+
+    /// Computes Xcode's exact deterministic 28-character `DVTFilePath` DerivedData folder hash (`<SanitizedName>-<28chars>`)
+    /// so `SWIFT_OTHER_PREFIX_MAPPINGS` and `CLANG_OTHER_PREFIX_MAPPINGS` wash DerivedData paths to `/^dd` even when
+    /// `-derivedDataPath` is omitted on the command line.
+    public static func xcodeDerivedDataHash(forCanonicalContainerPath containerPath: String) -> String {
+        let digest = Array(Insecure.MD5.hash(data: Data(containerPath.utf8)))
+        guard digest.count == 16 else { return "" }
+
+        var v1: UInt64 = 0
+        for i in 0 ..< 8 { v1 = (v1 << 8) | UInt64(digest[i]) }
+        var v2: UInt64 = 0
+        for i in 8 ..< 16 { v2 = (v2 << 8) | UInt64(digest[i]) }
+
+        let aScalar = UInt8(ascii: "a")
+        var part1 = [UInt8](repeating: aScalar, count: 14)
+        for i in stride(from: 13, through: 0, by: -1) {
+            part1[i] = aScalar + UInt8(v1 % 26)
+            v1 /= 26
+        }
+        var part2 = [UInt8](repeating: aScalar, count: 14)
+        for i in stride(from: 13, through: 0, by: -1) {
+            part2[i] = aScalar + UInt8(v2 % 26)
+            v2 /= 26
+        }
+        return String(decoding: part1 + part2, as: UTF8.self)
+    }
+
+    public static func resolveEffectiveDerivedDataPaths(
+        normalizedXcodeArgs: [String],
+        explicitVariants: [String] = [],
+        workingDirectory: URL
+    ) -> (realPath: String, allVariants: [String]) {
+        if let explicitDD = extractOptionValue("-derivedDataPath", in: normalizedXcodeArgs) {
+            let pair = canonicalPathPair(for: explicitDD)
+            var merged = pair.allVariants
+            for v in explicitVariants where !merged.contains(v) {
+                merged.append(v)
+            }
+            return (pair.realPath, merged)
+        }
+
+        let baseDDDir: URL = {
+            if let custom = UserDefaults(suiteName: "com.apple.dt.Xcode")?.string(forKey: "IDECustomDerivedDataLocation"),
+               !custom.isEmpty {
+                let expanded = (custom as NSString).expandingTildeInPath
+                if expanded.hasPrefix("/") {
+                    return URL(fileURLWithPath: expanded, isDirectory: true)
+                }
+            }
+            return FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Developer/Xcode/DerivedData", isDirectory: true)
+        }()
+
+        let containerPath: String? = extractOptionValue("-workspace", in: normalizedXcodeArgs)
+            ?? extractOptionValue("-project", in: normalizedXcodeArgs)
+
+        if let containerPath {
+            let realContainer = canonicalPathPair(for: containerPath).realPath
+            let rawName = URL(fileURLWithPath: realContainer).deletingPathExtension().lastPathComponent
+            let sanitizedPrefix = String(rawName.map { ch -> Character in
+                (ch.isASCII && (ch.isLetter || ch.isNumber || ch == "." || ch == "-" || ch == "_")) ? ch : "_"
+            })
+            let hash28 = xcodeDerivedDataHash(forCanonicalContainerPath: realContainer)
+            let computedFolder = baseDDDir.appendingPathComponent("\(sanitizedPrefix)-\(hash28)", isDirectory: true)
+            return canonicalPathPair(for: computedFolder.path)
+        }
+
+        return canonicalPathPair(for: baseDDDir.path)
     }
 
     private static func extractOptionValue(_ flag: String, in args: [String]) -> String? {

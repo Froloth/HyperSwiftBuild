@@ -179,11 +179,13 @@ stateDiagram-v2
 **Never.** Developer machines authenticate with `--read-token`. Even if someone accidentally passes `--mode read-write` on their laptop, the central hub rejects every write RPC (`gRPC status 7: Permission denied`). Only CI servers holding `--write-token` can publish to the shared hub.
 
 ### Q3. Will the local cache fill up my MacBook's SSD over time?
-You can cap it automatically with `--max-size-gb 40`, or trim it on demand anytime:
+A default `30 GB` daemon quota is enforced automatically, and you can trim L2 or reset L1 toolchain CAS anytime:
 ```bash
 hyperbuild gc --max-size-gb 30
+# Or reset the L1 toolchain CAS after a major Xcode upgrade:
+hyperbuild gc --max-size-gb 30 --reset-l1
 ```
-And because artifacts are staged into `DerivedData` with APFS `clonefile(2)` Copy-on-Write pointers, having an object in both `~/.hyperbuild` and `DerivedData` takes zero duplicate disk blocks.
+Starting in `v0.5.2`, `local-only` mode never double-writes compiler artifacts into the L2 daemon store (keeping L2 around `~34 MB` solely for `actool`/`ibtool` resources), and APFS `clonefile(2)` Copy-on-Write pointers use zero duplicate disk blocks.
 
 ### Q4. If the company cache hub is down for maintenance or my Wi-Fi drops, will my build fail?
 **No — builds never break when the hub is unreachable.** `TieredCASStore` transparently falls back to your local `~/.hyperbuild` store and standard Xcode compilation, and both `hyperbuild-actool` and `hyperbuild-ibtool` fall back cleanly to Apple's native tools if anything unexpected happens.
@@ -198,4 +200,4 @@ Yes. `hyperbuild build` detects metadata and packaging-only flags (`-exportArchi
 Yes — `hyperbuild` includes a built-in **Model Context Protocol (`hyperbuild mcp`)** server (exposing 7 tools including `hyperbuild_warmup`), an official **`SKILL.md`**, and a **`--format agent`** log compressor that shrinks 50,000 raw `xcodebuild` lines into a `<30`-line error & fix-it digest (saving >99% of LLM context tokens). Even better, parallel subagents can clone isolated workspaces in `2.33 ms` (`hyperbuild clone-workspace`) and build concurrently with 0 swap under `HostResourceGovernor`.
 
 ### Q8. What if nobody has built a brand-new project or Xcode version yet (0% cache cold build)?
-`v0.5.0` accelerates even 0%-cache first builds: run `hyperbuild warmup` once to pre-seed Apple SDK explicit modules, pass `--fast-cold` (`--profile fast`) during local/PR compile checks to skip unnecessary `dsymutil`/AppIntents/linker deduplication (`-54.5%` faster first build), and optionally pool multiple LAN Mac runners via `--rbe-worker` + `--distributed-compile` to distribute compilation across machines.
+`v0.5.2` cuts 0%-cache first-build total CPU by **51.0%** out of the box (eliminating duplicate local gRPC uploads): run `hyperbuild warmup` once to pre-seed Apple SDK explicit modules, pass `--fast-cold` (`--profile fast`) during local/PR compile checks to skip unnecessary `dsymutil`/AppIntents/linker deduplication (`-54.5%` faster first build), and optionally pool multiple LAN Mac runners via `--rbe-worker` + `--distributed-compile` to distribute compilation across machines.

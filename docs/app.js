@@ -4,10 +4,21 @@
   const INSTALL_COMMANDS = {
     brew: "brew tap froloth/tap && brew install froloth/tap/hyperbuild",
     curl: "curl -fsSL https://raw.githubusercontent.com/Froloth/HyperSwiftBuild/main/scripts/install.sh | bash",
-    source: "git clone https://github.com/Froloth/HyperSwiftBuild.git && cd HyperSwiftBuild && ./scripts/package-release.sh 0.5.0"
+    source: "git clone https://github.com/Froloth/HyperSwiftBuild.git && cd HyperSwiftBuild && ./scripts/package-release.sh 0.5.2"
   };
 
   const WORKLOADS = {
+    debug334: {
+      scaleMax: 950.0,
+      ticks: ["0s", "190s", "380s", "570s", "760s", "896s"],
+      baselineSec: 896.34,
+      remoteSec: 198.40,
+      localSec: 161.17,
+      multi3WallSec: 285.00,
+      hitLabel: "3,713 / 3,713 (100.0%, 0 misses)",
+      remoteNoteEn: "Cross-DerivedData (/tmp/dd1 -> /tmp/dd2) + Swift Macros · 52.97s incremental (-34.1%)",
+      remoteNoteKo: "교차 DerivedData (/tmp/dd1 -> /tmp/dd2) + Swift Macro · 증분 52.97초(-34.1%)"
+    },
     archive334: {
       scaleMax: 950.0,
       ticks: ["0s", "190s", "380s", "570s", "760s", "905s"],
@@ -66,8 +77,8 @@
     public static let kvPutValue = "/compilation_cache_service.keyvalue.v1.KeyValueDB/PutValue"
 }
 
-// Symlink-safe prefix canonicalization injected automatically before xcodebuild:
-// $(PROJECT_DIR)=/^src  $(OBJROOT)=/^objroot  $(DERIVED_DATA_DIR)=/^dd`,
+// Dual POSIX realpath(3) + symlink canonicalization & host-built Swift Macro pinning:
+// $(PROJECT_DIR)=/^src  $(OBJROOT)=/^objroot  $(SYMROOT)=/^symroot  /private/tmp/dd=/^dd  /tmp/dd=/^dd`,
       noteEn: "Speaks the exact binary gRPC wire language of Xcode's built-in cache plugin, while resolving hidden /tmp -> /private/tmp symlinks upfront so cache keys match 100% across every teammate's Mac and CI server.",
       noteKo: "Xcode 내장 캐시 플러그인과 똑같은 언어로 대화하면서, macOS의 숨은 /tmp -> /private/tmp 심볼릭 링크 함정을 미리 풀어내 어느 맥북·CI 서버에서 빌드하든 100% 같은 캐시 지문이 나오게 맞춥니다."
     },
@@ -141,7 +152,7 @@ return HyperDiagnosticsRenderer.renderAgentSummary(report: report)`,
   ];
 
   const DEPLOY_SNIPPETS = {
-    quickstart: `# Install hyperbuild, hyperbuild-actool, hyperbuild-ibtool & hyperbuild-swb-service (v0.5.0)
+    quickstart: `# Install hyperbuild, hyperbuild-actool, hyperbuild-ibtool & hyperbuild-swb-service (v0.5.2)
 brew tap froloth/tap
 brew install froloth/tap/hyperbuild
 
@@ -211,8 +222,8 @@ hyperbuild build --profile agent --format agent`
         ? "ko"
         : "en";
   let currentInstallKey = "brew";
-  let currentHeroWorkloadKey = "archive334";
-  let currentWorkloadKey = "archive334";
+  let currentHeroWorkloadKey = "debug334";
+  let currentWorkloadKey = "debug334";
   let currentArchIdx = 0;
   let currentDeployKey = "quickstart";
   let raceAnimFrame = null;

@@ -124,11 +124,12 @@ Even though `Login.swift` is byte-for-byte identical, those different folder pre
   <img src="../docs/assets/diagrams/04-path-washer-en.svg" width="960" alt="Path Washer diagram resolving symlinks and stamping standard /^ws, /^dd, /^objroot aliases for 100% cross-machine hit rates">
 </p>
 
-Before launching `xcodebuild`, HyperSwiftBuild runs every path through a **Path Washer**:
-1. **Unwraps hidden symlinks (`realpath`)**: `/tmp/...` is resolved to `/private/tmp/...` before any tool sees it.
-2. **Stamps standard aliases**: Your project root becomes **`/^ws`**, `DerivedData` becomes **`/^dd`**, and build intermediates become **`/^objroot`** for both Swift and Clang.
+Before launching `xcodebuild`, HyperSwiftBuild (`v0.5.2`) runs every path through a **Path Washer**:
+1. **Dual POSIX `realpath(3)` + symlink canonicalization**: Emits both `/private/tmp/...` and `/tmp/...` mappings so Clang VFS overlays and Foundation paths never diverge.
+2. **Deterministic omitted `-derivedDataPath` hashing & Host Swift Macro pinning**: Pre-computes Xcode's 28-character MD5 base-26 `DerivedData` directory even when `-derivedDataPath` is omitted, and pins `BUILD_DIR[sdk=macosx*]` via an idempotent `.xcconfig` on non-macOS Apple targets so Xcode 27's `-load-plugin-executable` flags stay invariant across `DerivedData` wipes.
+3. **Stamps standard aliases**: Your project root becomes **`/^ws`**, `DerivedData` becomes **`/^dd`**, intermediates become **`/^objroot`**, and host macros become **`/^host_products`** for both Swift and Clang.
 
-Result: **3,649 out of 3,649 compiler tasks (100.0%)** hit cleanly across completely different machines, user accounts, and networks.
+Result: **3,713 out of 3,713 tasks (100.0%, 0 misses)** hit cleanly across completely different `DerivedData` paths, machines, and networks.
 
 ---
 
@@ -209,14 +210,14 @@ Cumulative CPU time reported by `xcodebuild -showBuildTimingSummary` on a 71-sub
 
 ---
 
-## Step 7 (`v0.5.0`). Accelerating Even the Very First 0%-Cache Cold Build
+## Step 7 (`v0.5.2`). Accelerating Both 0%-Cache First Builds and Daily Incremental Rebuilds
 
-Traditional build caches only help *after* somebody has already built the project once — and can even make the very first build 5–15% slower because the compiler has to pause and write thousands of cache blobs to disk. `HyperSwiftBuild v0.5.0` eliminates that cold-build penalty and accelerates 0%-cache first builds across four layers:
+Traditional build caches only help *after* somebody has already built the project once — and often slow down 0%-cache cold builds (via duplicate cache writes) or daily incremental builds (via session environment variable churn). `HyperSwiftBuild v0.5.2` accelerates every build state simultaneously:
 
-1. **Zero-Tax L0 Write-Behind Store Buffer (`~0.01 ms`)**: Cache-miss puts register in an in-memory RAM ring buffer and return immediately to the compiler, draining NVMe writes, L3 mirrors, and Remote Hub uploads asynchronously in the background.
-2. **DAG Operand Forwarding & Adaptive Long-Pole Core Bursting**: `SWIFT_EAGER_MODULE_EMISSION_IN_WMO=YES` + `EAGER_LINKING=YES` unblock downstream modules before upstream LLVM codegen finishes, while `AdaptiveCoreBalancer` (`--adaptive-threads`) bursts all idle physical cores onto the final straggler modules.
-3. **SDK Pre-Warming (`hyperbuild warmup`), Fast-Cold Profile (`--fast-cold`), & Run-Script Memoizer (`hyperbuild script-cache`)**: Pre-seeds 130+ Apple SDK explicit modules & Clang `.pcm` caches once per Xcode version, skips `dsymutil` (~110s) / `ExtractAppIntentsMetadata` (~45s) / `ld` deduplication during dev/PR verification (`-54.5%` faster first project build), and content-hashes custom `Run Script` phases (`SwiftLint`, `SwiftGen`).
-4. **Multi-Mac Distributed Compilation (`--rbe-worker` + `--distributed-compile`)**: Pools CPU cores across multiple LAN Mac runners (`RemoteCompileWorker`) to compile hermetic Clang and Swift units in parallel across machines even at 0% cache.
+1. **Zero Duplicate Local Storage (`-99.4%` L2) & L0 Write-Behind Store Buffer (`~0.01 ms`)**: In `local-only` mode, compilers read/write directly via in-process `llvm-cas.noindex` `mmap` without duplicate gRPC compiler uploads (shrinking L2 storage from `5.5 GB` to `33.83 MB` and cutting 0%-cache cold CPU by **51.0%**). When syncing to a Remote Hub or L3 archive, the 256 MB L0 RAM buffer drains uploads asynchronously with zero compiler stall.
+2. **Clean-Only Shared Scanner vs. Warm Incremental Bypass (`-34.1%` faster than vanilla)**: Uses `cache-build-session` on clean builds for ~2x faster Clang header scanning, then automatically bypasses it when `XCBuildData/build.db` is warm so `LLVM_CACHE_BUILD_SESSION_ID` never triggers `ProcessInfoPlistFile` cascades (`80.37s → 52.97s` steady-state incremental).
+3. **Parallel WMO + Explicit Module Pipelining & Adaptive Core Bursting (`--adaptive-threads`)**: Preserves safe explicit-module inter-target barriers while maximizing WMO concurrency and bursting idle physical cores onto straggler targets.
+4. **SDK Pre-Warming (`hyperbuild warmup`), Fast-Cold Profile (`--fast-cold`), & Multi-Mac RBE (`--rbe-worker` + `--distributed-compile`)**: Pre-seeds 130+ Apple SDK explicit modules, skips `dsymutil`/AppIntents/linker deduplication (`-54.5%` first build), memoizes `Run Script` phases (`hyperbuild script-cache`), and distributes hermetic compiles across LAN Mac runners.
 
 ---
 

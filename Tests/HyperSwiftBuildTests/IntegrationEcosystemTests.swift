@@ -33,11 +33,17 @@ struct IntegrationEcosystemTests {
         )
         #expect(agyAgentProf == .agent)
 
-        let vscodeProf = BuildProfile.auto.resolved(
+        let vscodeTermCLIProf = BuildProfile.auto.resolved(
             xcodeArgs: ["build"],
             environment: ["TERM_PROGRAM": "vscode"]
         )
-        #expect(vscodeProf == .ide)
+        #expect(vscodeTermCLIProf == .ci)
+
+        let explicitIndexProf = BuildProfile.auto.resolved(
+            xcodeArgs: ["-showBuildSettingsForIndex"],
+            environment: ["TERM_PROGRAM": "vscode"]
+        )
+        #expect(explicitIndexProf == .ide)
 
         let ciProf = BuildProfile.auto.resolved(
             xcodeArgs: ["archive"],
@@ -45,24 +51,52 @@ struct IntegrationEcosystemTests {
         )
         #expect(ciProf == .ci)
 
-        let idePlan = ProfileSettingsPlan.make(for: .ide)
+        let defaultConfig = HyperResolvedConfig()
+        let idePlan = ProfileSettingsPlan.make(for: .ide, config: defaultConfig)
         #expect(idePlan.disableIndexStore == false)
         #expect(idePlan.forceWholeModule == false)
         #expect(idePlan.enableParallelWMO == true)
 
-        let ciPlan = ProfileSettingsPlan.make(for: .ci)
+        // Regression test: non-nil default HyperResolvedConfig (where ideIndexStore == true) MUST still disable IndexStore in .ci & .agent!
+        let ciPlan = ProfileSettingsPlan.make(for: .ci, config: defaultConfig)
         #expect(ciPlan.disableIndexStore == true)
         #expect(ciPlan.forceWholeModule == true)
 
-        // Verify generated IDE .xcconfig never disables IndexStore or forces Debug wholemodule
-        let xcconfig = HyperBuildOrchestrator.generateIDEXCConfigContent(
-            socketPath: "/tmp/hb-test/cas.sock",
-            hyperbuildBinaryPath: "/usr/local/bin/hyperbuild"
+        let agentPlan = ProfileSettingsPlan.make(for: .agent, config: defaultConfig)
+        #expect(agentPlan.disableIndexStore == true)
+        #expect(agentPlan.forceWholeModule == true)
+
+        // Verify POSIX realpath + /tmp dual canonicalization & deterministic 28-char Xcode DerivedData hash
+        let pair = HyperBuildOrchestrator.canonicalPathPair(for: "/tmp/hb-nonexistent-probe-dir/sub")
+        #expect(pair.realPath == "/private/tmp/hb-nonexistent-probe-dir/sub")
+        #expect(pair.allVariants.contains("/private/tmp/hb-nonexistent-probe-dir/sub"))
+        #expect(pair.allVariants.contains("/tmp/hb-nonexistent-probe-dir/sub"))
+
+        let sampleHash = HyperBuildOrchestrator.xcodeDerivedDataHash(
+            forCanonicalContainerPath: "/Users/developer/Workspace/SampleApp/SampleApp.xcworkspace"
         )
-        #expect(!xcconfig.contains("COMPILER_INDEX_STORE_ENABLE = NO"))
-        #expect(!xcconfig.contains("SWIFT_COMPILATION_MODE = wholemodule"))
-        #expect(xcconfig.contains("$(PROJECT_DIR)=/^ws"))
-        #expect(xcconfig.contains("COMPILATION_CACHE_REMOTE_SERVICE_PATH = /tmp/hb-test/cas.sock"))
+        #expect(sampleHash == "ecjbbezntbugvfbjbgfhgjluwjwd")
+
+        // Verify generated IDE .xcconfig never disables IndexStore, never emits broken $(DERIVED_DATA_DIR)=/^dd,
+        // omits remote service in local-only mode, and includes remote service when enabled.
+        let localXcconfig = HyperBuildOrchestrator.generateIDEXCConfigContent(
+            socketPath: "/tmp/hb-test/cas.sock",
+            hyperbuildBinaryPath: "/usr/local/bin/hyperbuild",
+            includeRemoteService: false
+        )
+        #expect(!localXcconfig.contains("COMPILER_INDEX_STORE_ENABLE = NO"))
+        #expect(!localXcconfig.contains("SWIFT_COMPILATION_MODE = wholemodule"))
+        #expect(!localXcconfig.contains("DERIVED_DATA_DIR"))
+        #expect(!localXcconfig.contains("COMPILATION_CACHE_REMOTE_SERVICE_PATH ="))
+        #expect(localXcconfig.contains("$(PROJECT_DIR)=/^ws"))
+
+        let remoteXcconfig = HyperBuildOrchestrator.generateIDEXCConfigContent(
+            socketPath: "/tmp/hb-test/cas.sock",
+            hyperbuildBinaryPath: "/usr/local/bin/hyperbuild",
+            includeRemoteService: true
+        )
+        #expect(remoteXcconfig.contains("COMPILATION_CACHE_REMOTE_SERVICE_PATH = /tmp/hb-test/cas.sock"))
+        #expect(!remoteXcconfig.contains("DERIVED_DATA_DIR"))
     }
 
     @Test("HyperTOMLDocument, upward .hyperbuild.toml discovery, and secure TokenStore round-trip")
@@ -123,6 +157,9 @@ struct IntegrationEcosystemTests {
         let collector = HyperDiagnosticsCollector(workspaceRoot: "/Users/dev/MyApp")
         let simulatedLog = [
             "CompileSwift normal arm64 /Users/dev/MyApp/Sources/Pay/Cart.swift (in target 'PayFeature' from project 'MyApp')",
+            "Cache hit",
+            "Cache hit",
+            "Cache miss",
             "/Users/dev/MyApp/Sources/Pay/Cart.swift:42:18: error: cannot assign value of type 'String' to type 'Int'",
             " 42 |     totalCents = \"100\"",
             "    |                  ^~~~~",
@@ -137,6 +174,8 @@ struct IntegrationEcosystemTests {
         for line in simulatedLog {
             collector.consumeLine(line)
         }
+        #expect(collector.compilerCacheStats.hits == 2)
+        #expect(collector.compilerCacheStats.misses == 1)
 
         let report = collector.finalizeReport(
             exitCode: 65,
@@ -330,5 +369,31 @@ struct IntegrationEcosystemTests {
         let cloneResult = try #require((try JSONSerialization.jsonObject(with: cloneRespData) as? [String: Any])?["result"] as? [String: Any])
         #expect((cloneResult["isError"] as? Bool) == false)
         #expect(FileManager.default.fileExists(atPath: cloneDst.appendingPathComponent("Sources/FeatureA/Auth.swift").path))
+    }
+
+    @Test("Host macro SDK destination guard activates strictly on non-macOS Apple targets")
+    func testExplicitNonMacOSAppleDestinationDetection() {
+        #expect(HyperBuildOrchestrator.isExplicitNonMacOSAppleDestination([
+            "-workspace", "Talk.xcworkspace",
+            "-destination", "platform=iOS Simulator,id=6C0223AA-DF33-44B4-B744-A7EEEF50954A"
+        ]) == true)
+        #expect(HyperBuildOrchestrator.isExplicitNonMacOSAppleDestination([
+            "-sdk", "iphonesimulator"
+        ]) == true)
+        #expect(HyperBuildOrchestrator.isExplicitNonMacOSAppleDestination([
+            "-destination", "generic/platform=visionOS"
+        ]) == true)
+        #expect(HyperBuildOrchestrator.isExplicitNonMacOSAppleDestination([
+            "-destination", "platform=macOS,arch=arm64"
+        ]) == false)
+        #expect(HyperBuildOrchestrator.isExplicitNonMacOSAppleDestination([
+            "-destination", "platform=macOS,variant=Mac Catalyst"
+        ]) == false)
+        #expect(HyperBuildOrchestrator.isExplicitNonMacOSAppleDestination([
+            "-sdk", "macosx"
+        ]) == false)
+        #expect(HyperBuildOrchestrator.isExplicitNonMacOSAppleDestination([
+            "-project", "MacTool.xcodeproj", "-scheme", "MacTool"
+        ]) == false)
     }
 }

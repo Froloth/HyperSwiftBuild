@@ -15,14 +15,14 @@ A common trap is forcing exact CI flags onto an interactive developer laptop:
 * Inside an **interactive IDE (`ide` / `preview` profile)**, turning off the Index Store breaks **Jump to Definition, Find References, and autocomplete**, while forcing `wholemodule` on Debug targets hurts single-file incremental rebuilds, LLDB local variable inspection, and **SwiftUI Previews**.
 * For an **AI coding agent (`agent` profile)**, dumping 50,000 raw `xcodebuild` log lines into standard output burns **100,000+ LLM context tokens** on harmless compile noise and hides the real error.
 
-Starting in `v0.5.0`, `hyperbuild` automatically detects who triggered the build and switches across 5 profiles cleanly:
+Starting in `v0.5.2`, `hyperbuild` automatically detects who triggered the build and switches across 5 profiles cleanly:
 
 | Profile (`--profile`) | Triggered By | Code Intelligence (`IndexStore`) | Compilation Strategy | Output Stream |
 | --- | --- | :---: | --- | --- |
-| **`ide`** | Xcode `⌘B`, VS Code, Cursor, Zed, Neovim | **Kept ON (100% LSP & jump support)** | Preserves Debug incremental + shares L1/L2 CAS | Standard editor diagnostics |
+| **`ci` (CLI default)** | Terminal `hyperbuild build` (including VS Code/Cursor integrated terminals), CI runners, `archive` | **Turned OFF (saves disk I/O)** | **Full Parallel WMO + Explicit Modules (`5.56x` faster)** | Unified L1+L2 build timing & CAS telemetry |
+| **`agent`** | Claude Code, Antigravity, Codex, MCP tools | **Turned OFF (100% CAS key match with `ci`)** | **Full Parallel WMO (100% shared CAS with `ci` + reserves 1 interactive core)** | **50,000 lines → <30-line error & fix-it digest (`--format agent`)** |
+| **`ide`** | Xcode `⌘B` (`.xcconfig`/proxy), `--profile ide`, `-showBuildSettingsForIndex` | **Kept ON (100% LSP & jump support)** | Preserves Debug incremental + shares L1/L2 CAS | Standard editor diagnostics |
 | **`preview`** | SwiftUI Canvas / Previews | **Kept ON** | Preserves Dynamic Replacement + cached deps | Native Xcode Previews stream |
-| **`agent`** | Claude Code, Antigravity, Codex, MCP tools | Auto (kept only if already present) | Fast incremental edits + 100% CAS hits on deps | **50,000 lines → <30-line error & fix-it digest** |
-| **`ci`** | CI runners, `archive` release builds | **Turned OFF (saves disk I/O)** | **Full Parallel WMO + Eager Module Forwarding** | Full build timing & CAS telemetry |
 | **`fast`** | `--profile fast` / `--fast-cold` first builds | **Turned OFF** | **Bypasses `dsymutil`, AppIntents scan & `ld` dedup (`-54.5%` cold)** | Fast dev / PR verification |
 
 ```mermaid
@@ -34,7 +34,7 @@ flowchart TD
         AG["🤖 AI Agents (Claude / Codex / Antigravity)"]
     end
 
-    subgraph Adapters["HyperSwiftBuild v0.5.0 Integration Surfaces"]
+    subgraph Adapters["HyperSwiftBuild v0.5.2 Integration Surfaces"]
         XCHook["Global xcconfig & SWBBuildService Proxy<br/>(ide / preview profile)"]
         BSP["Built-in hyperbuild bsp Server<br/>(Unified LSP cache + 7ms Early-Cutoff)"]
         Shim["Transparent xcodebuild PATH Shim<br/>(Zero-config SweetPad · Fastlane · Tuist)"]
@@ -174,11 +174,12 @@ This configures three layers automatically:
 2. **Official Agent Skill (`.agents/skills/hyperbuild/SKILL.md`)**: Teaches Claude Code, Antigravity, Codex, and Cursor agents to run impact scans, zero-copy sandbox clones, and token-compressed builds automatically.
 3. **`PreToolUse` Auto-Rewrite Hook (`.claude/settings.json`)**: Even if an LLM tries to run `xcodebuild -workspace ... build` out of pretraining habit, the hook transparently rewrites the command to `hyperbuild build --profile agent --format agent -- ...` before execution!
 
-### The 6 Built-In MCP Tools (`hyperbuild mcp`)
+### The 7 Built-In MCP Tools (`hyperbuild mcp`)
 
 | MCP Tool | What the Agent Uses It For | Why It Matters |
 | --- | --- | --- |
 | **`hyperbuild_discover`** | Inspect `.xcworkspace` / `.xcodeproj` / `Package.swift`, schemes, targets & simulators | Zero trial-and-error shell guessing |
+| **`hyperbuild_warmup`** | Pre-warm Apple SDK Explicit Modules & external dependencies into CAS | Accelerates first builds on fresh checkouts |
 | **`hyperbuild_build`** | Verify code changes with `agent` profile & Governor slot leasing | **Compresses 50,000 log lines into <30 lines of deduplicated errors & fix-its** |
 | **`hyperbuild_test`** | Run targeted XCTest or Swift Testing cases (`only_testing`) | Returns exact failed assertions and `file:line` locations |
 | **`hyperbuild_impact_scan`** | Check in ~7ms whether an edit changed module API signatures | Tells the agent when downstream targets don't need rebuilding |

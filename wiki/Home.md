@@ -1,6 +1,6 @@
 # HyperSwiftBuild Internal Wiki & Visual Handbook
 
-> **TL;DR**: Put `hyperbuild build --` in front of your existing `xcodebuild` command — with **zero edits** to your `.xcodeproj`, Tuist, or SwiftPM setup — and cut a **15m 05s clean Release archive down to 3m 54s (-74.1%)**, while running **4.86x more CI builds per Mac**.
+> **TL;DR**: Put `hyperbuild build --` in front of your existing `xcodebuild` command — with **zero edits** to your `.xcodeproj`, Tuist, or SwiftPM setup — and cut **334-target clean builds from 14m 56s down to 2m 41s (-82.0%, 5.56x)**, **clean Release archives from 15m 05s to 3m 54s (-74.1%)**, and **steady-state incremental builds by 34.1% (`80.37s → 52.97s`)**, while running **4.86x more CI builds per Mac**.
 
 **[English Wiki Home](Home.md)** · **[한국어 위키 홈](Home.ko.md)** · **[Open Interactive Architecture Explorer](../docs/interactive-architecture.html)**
 

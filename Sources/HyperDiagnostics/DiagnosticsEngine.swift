@@ -83,6 +83,10 @@ public struct TestCaseOutcome: Sendable, Codable, Equatable {
 public struct BuildCASTelemetryDelta: Sendable, Codable, Equatable {
     public var actionHits: Int
     public var actionMisses: Int
+    public var compilerHits: Int
+    public var compilerMisses: Int
+    public var resourceHits: Int
+    public var resourceMisses: Int
     public var casObjectsServed: Int
     public var bytesServedFromCache: Int64
     public var directL1MmapHit: Bool
@@ -98,12 +102,20 @@ public struct BuildCASTelemetryDelta: Sendable, Codable, Equatable {
     public init(
         actionHits: Int = 0,
         actionMisses: Int = 0,
+        compilerHits: Int = 0,
+        compilerMisses: Int = 0,
+        resourceHits: Int = 0,
+        resourceMisses: Int = 0,
         casObjectsServed: Int = 0,
         bytesServedFromCache: Int64 = 0,
         directL1MmapHit: Bool = false
     ) {
         self.actionHits = actionHits
         self.actionMisses = actionMisses
+        self.compilerHits = compilerHits
+        self.compilerMisses = compilerMisses
+        self.resourceHits = resourceHits
+        self.resourceMisses = resourceMisses
         self.casObjectsServed = casObjectsServed
         self.bytesServedFromCache = bytesServedFromCache
         self.directL1MmapHit = directL1MmapHit
@@ -172,6 +184,14 @@ public final class HyperDiagnosticsCollector: @unchecked Sendable {
     private var lastWasError: Bool?
     private var passedTests: Int = 0
     private var failedTestsList: [TestCaseOutcome] = []
+    private var observedCompilerHits: Int = 0
+    private var observedCompilerMisses: Int = 0
+
+    public var compilerCacheStats: (hits: Int, misses: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (observedCompilerHits, observedCompilerMisses)
+    }
 
     public init(
         workspaceRoot: String? = nil,
@@ -210,6 +230,15 @@ public final class HyperDiagnosticsCollector: @unchecked Sendable {
         rawLinesCount += 1
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return }
+
+        if trimmed == "Cache hit" {
+            observedCompilerHits += 1
+            return
+        }
+        if trimmed == "Cache miss" {
+            observedCompilerMisses += 1
+            return
+        }
 
         // 1. Track active target from Xcode / SwiftPM build step headers
         if let target = Self.extractTargetName(from: line) {
@@ -679,7 +708,7 @@ public enum HyperDiagnosticsRenderer {
         var casSegment = ""
         if let cas = report.casTelemetry {
             if cas.directL1MmapHit && (cas.actionHits + cas.actionMisses == 0) {
-                casSegment = " | CAS: L1 direct mmap hit (100%)"
+                casSegment = " | CAS: incremental up-to-date (0 recompiles)"
             } else {
                 casSegment = String(
                     format: " | CAS: %d/%d hits (%.1f%%)",

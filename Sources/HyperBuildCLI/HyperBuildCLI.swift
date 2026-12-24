@@ -14,7 +14,7 @@ import HyperProjectConfig
 import HyperStorageEngine
 
 public enum HyperBuildVersion {
-    public static let current = "0.5.1"
+    public static let current = "0.5.2"
 }
 
 @main
@@ -182,6 +182,8 @@ struct HyperBuildCLI {
                 idx += 1; if idx < args.count { skipTesting.append(args[idx]) }
             case "--shim-xcodebuild":
                 isShimXcodebuild = true
+            case "--shared-scanner":
+                useSharedScanner = true
             case "--no-shared-scanner":
                 useSharedScanner = false
             case "--no-explicit-clang-modules":
@@ -303,7 +305,13 @@ struct HyperBuildCLI {
         var readToken = ProcessInfo.processInfo.environment["HYPERBUILD_READ_TOKEN"]
         var writeToken = ProcessInfo.processInfo.environment["HYPERBUILD_WRITE_TOKEN"]
         var remoteToken = cfg.bearerToken
-        var maxStorageBytes: Int64? = cfg.maxSizeGB.map { Int64($0 * 1024.0 * 1024.0 * 1024.0) }
+        let resolvedMaxGB: Double? = {
+            if let cfgMax = cfg.maxSizeGB {
+                return cfgMax > 0 ? cfgMax : nil
+            }
+            return HyperResolvedConfig.defaultLocalMaxSizeGB
+        }()
+        var maxStorageBytes: Int64? = resolvedMaxGB.map { Int64($0 * 1024.0 * 1024.0 * 1024.0) }
         var l3ArchiveDir: URL? = cfg.l3Dir.map { URL(fileURLWithPath: $0, isDirectory: true) }
 
         if let cfgHub = cfg.remoteHub, let (h, p) = parseHostPort(cfgHub) {
@@ -360,8 +368,8 @@ struct HyperBuildCLI {
                 i += 1; if i < args.count { remoteToken = args[i] }
             case "--max-size-gb":
                 i += 1
-                if i < args.count, let gb = Double(args[i]), gb > 0 {
-                    maxStorageBytes = Int64(gb * 1024.0 * 1024.0 * 1024.0)
+                if i < args.count, let gb = Double(args[i]) {
+                    maxStorageBytes = gb > 0 ? Int64(gb * 1024.0 * 1024.0 * 1024.0) : nil
                 }
             case "--l3-dir":
                 i += 1
@@ -478,9 +486,15 @@ struct HyperBuildCLI {
         print(String(format: "Artifact Store (CAS)  : %d hits / %d misses (%.1f%% hit rate), %d puts", snap.casHits, snap.casMisses, casHitPct, snap.casPuts))
         print("Bytes Served (Cache)  : \(HyperBuildOrchestrator.formatBytes(snap.bytesServedFromCache))")
         if let maxBytes = snap.maxStorageBytes {
-            print("Unique CAS Storage    : \(HyperBuildOrchestrator.formatBytes(snap.bytesStoredUnique)) / \(HyperBuildOrchestrator.formatBytes(maxBytes)) quota (Dedup saved: \(HyperBuildOrchestrator.formatBytes(snap.bytesDeduplicatedSaved)))")
+            print("L2 Daemon CAS Storage : \(HyperBuildOrchestrator.formatBytes(snap.bytesStoredUnique)) / \(HyperBuildOrchestrator.formatBytes(maxBytes)) quota (Dedup saved: \(HyperBuildOrchestrator.formatBytes(snap.bytesDeduplicatedSaved)))")
         } else {
-            print("Unique CAS Storage    : \(HyperBuildOrchestrator.formatBytes(snap.bytesStoredUnique)) (Dedup saved: \(HyperBuildOrchestrator.formatBytes(snap.bytesDeduplicatedSaved)))")
+            print("L2 Daemon CAS Storage : \(HyperBuildOrchestrator.formatBytes(snap.bytesStoredUnique)) (Dedup saved: \(HyperBuildOrchestrator.formatBytes(snap.bytesDeduplicatedSaved)))")
+        }
+        if tcpEndpoint == nil {
+            let homeDir = URL(fileURLWithPath: socketPath).resolvingSymlinksInPath().deletingLastPathComponent()
+            let l1CASBytes = directoryAllocatedBytes(at: homeDir.appendingPathComponent("llvm-cas.noindex", isDirectory: true))
+            let sdkModBytes = directoryAllocatedBytes(at: homeDir.appendingPathComponent("sdk-explicit-modules.noindex", isDirectory: true))
+            print("L1 Toolchain CAS      : \(HyperBuildOrchestrator.formatBytes(l1CASBytes)) (SDK Explicit Modules: \(HyperBuildOrchestrator.formatBytes(sdkModBytes)))")
         }
         if snap.evictedBlobsTotal > 0 {
             print("LRU Evictions         : \(snap.evictedBlobsTotal) blobs freed (\(HyperBuildOrchestrator.formatBytes(snap.evictedBytesTotal)))")
@@ -718,12 +732,31 @@ struct HyperBuildCLI {
         print(String(format: "[hyperbuild] APFS zero-copy CoW clone created at %@ in %.2f ms", dst.path, ms))
     }
 
+    private static func directoryAllocatedBytes(at rootURL: URL) -> Int64 {
+        guard let enumerator = FileManager.default.enumerator(
+            at: rootURL,
+            includingPropertiesForKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey],
+            options: []
+        ) else {
+            return 0
+        }
+        var total: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            if let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey]),
+               vals.isRegularFile == true {
+                total += Int64(vals.totalFileAllocatedSize ?? vals.fileSize ?? 0)
+            }
+        }
+        return total
+    }
+
     private static func runGCCommand(_ args: [String]) async throws {
         let cfg = HyperResolvedConfig.load()
         var socketPath = HyperPaths.defaultSocketPath
         var tcpEndpoint: (String, Int)?
         var bearerToken = cfg.bearerToken
         var targetMaxBytes: Int64?
+        var resetL1ToolchainCAS = false
 
         var i = 0
         while i < args.count {
@@ -739,6 +772,8 @@ struct HyperBuildCLI {
                 if i < args.count, let gb = Double(args[i]), gb >= 0 {
                     targetMaxBytes = Int64(gb * 1024.0 * 1024.0 * 1024.0)
                 }
+            case "--reset-l1", "--all":
+                resetL1ToolchainCAS = true
             default:
                 break
             }
@@ -763,11 +798,20 @@ struct HyperBuildCLI {
         await client.shutdown()
 
         print(String(
-            format: "[hyperbuild] LRU GC complete: evicted %d blobs (%@ freed), remaining L1 storage: %@",
+            format: "[hyperbuild] L2 LRU GC complete: evicted %d blobs (%@ freed), remaining L2 storage: %@",
             resp.evictedBlobs,
             HyperBuildOrchestrator.formatBytes(resp.bytesFreed),
             HyperBuildOrchestrator.formatBytes(resp.remainingBytes)
         ))
+
+        if resetL1ToolchainCAS && tcpEndpoint == nil {
+            let homeDir = URL(fileURLWithPath: socketPath).resolvingSymlinksInPath().deletingLastPathComponent()
+            let l1CASDir = homeDir.appendingPathComponent("llvm-cas.noindex", isDirectory: true)
+            let beforeBytes = directoryAllocatedBytes(at: l1CASDir)
+            try? FileManager.default.removeItem(at: l1CASDir)
+            try? FileManager.default.createDirectory(at: l1CASDir, withIntermediateDirectories: true)
+            print("[hyperbuild] Reset L1 Toolchain CAS (\(l1CASDir.path)): \(HyperBuildOrchestrator.formatBytes(beforeBytes)) freed.")
+        }
     }
 
     private static func runSignatureHashCommand(_ args: [String]) throws {

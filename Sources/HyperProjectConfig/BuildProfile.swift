@@ -61,19 +61,13 @@ public enum BuildProfile: String, Sendable, Codable, CaseIterable {
             return .ci
         }
 
-        // 5. Interactive non-Xcode editors (VS Code, Cursor, Windsurf, Zed, Neovim)
-        if environment["VSCODE_PID"] != nil ||
-           environment["TERM_PROGRAM"] == "vscode" ||
-           environment["ZED_TERM"] != nil ||
-           environment["NVIM"] != nil {
-            return .ide
-        }
-
         if let configuredDefault, configuredDefault != .auto {
             return configuredDefault
         }
 
-        // Backwards-compatible CLI default
+        // Default CLI build profile (including integrated terminals inside VS Code / Cursor / Zed / Neovim):
+        // deliver full WMO + persistent CAS acceleration out-of-the-box; explicit IDE index builds use `--profile ide`
+        // or pass `-showBuildSettingsForIndex` / `COMPILER_INDEX_STORE_ENABLE=YES`.
         return .ci
     }
 }
@@ -168,7 +162,7 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
         case .ci, .auto:
             var p = ProfileSettingsPlan(
                 resolvedProfile: .ci,
-                disableIndexStore: !(config?.ideIndexStore ?? false),
+                disableIndexStore: !(config?.ciKeepIndexStore ?? false),
                 forceWholeModule: true,
                 enableParallelWMO: true,
                 eagerModuleEmissionInWMO: true,
@@ -209,7 +203,7 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
             // Preserve IndexStore, incremental Debug compilation, and LLDB debuggability while sharing L1/L2 CAS!
             return ProfileSettingsPlan(
                 resolvedProfile: .ide,
-                disableIndexStore: false,
+                disableIndexStore: !(config?.ideIndexStore ?? true),
                 forceWholeModule: !(config?.preserveDebugIncremental ?? true),
                 enableParallelWMO: true,
                 eagerModuleEmissionInWMO: true,
@@ -224,11 +218,12 @@ public struct ProfileSettingsPlan: Sendable, Equatable {
             )
 
         case .agent:
-            // Preserve incremental speed and static-framework linker deduplication safety while accelerating module validation
+            // Full WMO + CAS key compatibility with `.ci` for maximum clean/branch-switch speed, while keeping
+            // static-framework linker deduplication safe and reserving 1 interactive core for the host OS/agent.
             return ProfileSettingsPlan(
                 resolvedProfile: .agent,
                 disableIndexStore: !(config?.agentKeepIndexStore ?? false),
-                forceWholeModule: false,
+                forceWholeModule: true,
                 enableParallelWMO: true,
                 eagerModuleEmissionInWMO: true,
                 validateClangModulesOnce: true,

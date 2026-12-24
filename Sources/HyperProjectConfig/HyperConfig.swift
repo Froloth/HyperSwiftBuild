@@ -189,6 +189,8 @@ public struct HyperTOMLDocument: Sendable, Equatable {
 /// Merged configuration loaded across user config (`~/.hyperbuild/config.toml`),
 /// project config (`.hyperbuild.toml`), environment variables, and macOS Keychain.
 public struct HyperResolvedConfig: Sendable, Equatable {
+    public static let defaultLocalMaxSizeGB: Double = 30.0
+
     public var projectConfigPath: String?
     public var workspace: String?
     public var project: String?
@@ -204,6 +206,7 @@ public struct HyperResolvedConfig: Sendable, Equatable {
     public var persistDerivedCaches: Bool
     public var preserveDebugIncremental: Bool
     public var ideIndexStore: Bool
+    public var ciKeepIndexStore: Bool
     public var agentKeepIndexStore: Bool
     public var fastColdVerification: Bool
     public var adaptiveWMOThreads: Bool
@@ -227,6 +230,7 @@ public struct HyperResolvedConfig: Sendable, Equatable {
         persistDerivedCaches: Bool = true,
         preserveDebugIncremental: Bool = true,
         ideIndexStore: Bool = true,
+        ciKeepIndexStore: Bool = false,
         agentKeepIndexStore: Bool = false,
         fastColdVerification: Bool = false,
         adaptiveWMOThreads: Bool = false,
@@ -249,6 +253,7 @@ public struct HyperResolvedConfig: Sendable, Equatable {
         self.persistDerivedCaches = persistDerivedCaches
         self.preserveDebugIncremental = preserveDebugIncremental
         self.ideIndexStore = ideIndexStore
+        self.ciKeepIndexStore = ciKeepIndexStore
         self.agentKeepIndexStore = agentKeepIndexStore
         self.fastColdVerification = fastColdVerification
         self.adaptiveWMOThreads = adaptiveWMOThreads
@@ -349,6 +354,7 @@ public struct HyperResolvedConfig: Sendable, Equatable {
 
         if let inc = toml["ide", "preserve_debug_incremental"]?.boolValue { cfg.preserveDebugIncremental = inc }
         if let idx = toml["ide", "index_store"]?.boolValue { cfg.ideIndexStore = idx }
+        if let ciIdx = toml["ci", "index_store"]?.boolValue { cfg.ciKeepIndexStore = ciIdx }
         if let aIdx = toml["agent", "keep_index_store"]?.boolValue { cfg.agentKeepIndexStore = aIdx }
 
         if let fc = toml["cold_build", "fast_verification"]?.boolValue { cfg.fastColdVerification = fc }

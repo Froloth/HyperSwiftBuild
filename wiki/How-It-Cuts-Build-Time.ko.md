@@ -122,11 +122,12 @@ sequenceDiagram
   <img src="../docs/assets/diagrams/04-path-washer-ko.svg" width="960" alt="세 대의 서로 다른 폴더 경로를 심볼릭 링크 추적과 표준 별명(/^ws, /^dd, /^objroot)으로 통일해 100% 적중시키는 도식">
 </p>
 
-HyperSwiftBuild의 **경로 세탁기**는 빌드가 시작되기 직전에 두 가지를 자동으로 처리합니다.
-1. **심볼릭 링크 끝까지 추적(`realpath`)**: `/tmp`처럼 가짜 바로가기 경로가 있으면 미리 실제 물리 경로(`/private/tmp`)로 깔끔하게 통일합니다.
-2. **표준 별명(Prefix Mapping) 덮어쓰기**: 누가 어디에 폴더를 만들었든 상관없이 컴파일러 눈에는 프로젝트 폴더가 무조건 **`/^ws`**, `DerivedData`는 무조건 **`/^dd`**, 중간 빌드 폴더는 **`/^objroot`** 로 보이게 세탁합니다.
+HyperSwiftBuild(`v0.5.2`)의 **경로 세탁기**는 빌드가 시작되기 직전에 세 가지를 자동으로 처리합니다.
+1. **POSIX `realpath(3)` + 심볼릭 링크 이중 매핑**: Foundation이 `/private`를 벗겨내는 함정까지 잡아내어 `/private/tmp/...` 물리 경로와 `/tmp/...` 심볼릭 경로 양쪽 모두를 동시에 정규화합니다.
+2. **`-derivedDataPath` 생략 시 해시 역산 & 호스트 Swift Macro 경로 고정**: `-derivedDataPath`를 적지 않은 기본 빌드에서도 Xcode의 28자 MD5 Base-26 해시 폴더를 미리 계산해 `/^dd`로 연결하고, 비-macOS 타겟 빌드 시 호스트 매크로 실행 파일(`BUILD_DIR[sdk=macosx*]`)을 고정 경로로 핀 고정해 Xcode 27의 `-load-plugin-executable` 캐시 키 오염까지 완벽히 막습니다.
+3. **표준 별명(Prefix Mapping) 덮어쓰기**: 누가 어디에 폴더를 만들었든 상관없이 프로젝트 폴더는 **`/^ws`**, `DerivedData`는 **`/^dd`**, 중간 빌드 폴더는 **`/^objroot`**, 호스트 매크로는 **`/^host_products`** 로 보이게 세탁합니다.
 
-그 결과, **사내 CI 서버가 밤새 구워둔 캐시를 다음 날 아침 팀원이 집 와이파이로 받아도 `3,649 / 3,649 (100.0%)` 단 한 건의 오차 없이 그대로 적중**합니다.
+그 결과, **서로 다른 `DerivedData` 경로(`/tmp/dd1` → `/tmp/dd2`)나 사내 CI·재택 맥북 간에도 `3,713 / 3,713 (100.0%, 0 miss)` 단 한 건의 오차 없이 전수 적중**합니다.
 
 ---
 
@@ -212,14 +213,14 @@ HyperSwiftBuild의 **메모리 신호등(`HostResourceGovernor`)** 은 새 빌�
 
 ---
 
-## 원리 7 (`v0.5.0`). 캐시가 0%인 '생애 최초 빌드(Cold Build)'까지 빠르게 만드는 법
+## 원리 7 (`v0.5.2`). 캐시가 0%인 '생애 최초 빌드(Cold Build)'와 무변경 증분 빌드까지 동시에 빠르게 만드는 법
 
-일반적인 빌드 캐시 도구는 누군가 최초 1회 빌드를 끝낸 뒤부터만 빨라지고, 정작 **캐시가 하나도 없는 첫 빌드에서는 산출물을 디스크에 기록하느라 순정보다 5~15% 느려지는('캐시 적재 세금')** 한계가 있었습니다. `HyperSwiftBuild v0.5.0`은 4가지 기술로 최초 빌드 자체를 앞당깁니다.
+일반적인 빌드 캐시 도구는 누군가 최초 1회 빌드를 끝낸 뒤부터만 빨라지고, 정작 **캐시가 하나도 없는 첫 빌드나 무변경 증분 빌드에서는 중복 업로드·세션 환경변수 오염 때문에 순정보다 느려지는** 한계가 있었습니다. `HyperSwiftBuild v0.5.2`는 4가지 기술로 전 구간을 동시에 가속합니다.
 
-1. **적재 세금 `0ms` — L0 RAM Write-Behind 스토어 버퍼**: 캐시 미스 시 결과물을 256MB 인메모리 버퍼에 등록하고 `0.01ms` 만에 컴파일러에 즉시 응답한 뒤, SSD 기록·L3 백업·원격 Hub 업로드는 백그라운드 큐에서 비동기로 처리합니다.
-2. **인터페이스 조기 포워딩 & 꼬리 병목(Long-Pole) 코어 몰아주기**: `SWIFT_EAGER_MODULE_EMISSION_IN_WMO=YES`로 상위 모듈 코드생성이 다 끝나기 전에 인터페이스만 하위 모듈로 먼저 넘기고, 빌드 막바지에 거대 모듈 1~2개만 남으면 `AdaptiveCoreBalancer`(`--adaptive-threads`)가 놀고 있는 물리 코어 전체를 해당 모듈에 집중 투입합니다.
-3. **Apple SDK 사전 예열(`hyperbuild warmup`) · 고속 검증(`--fast-cold`) · 스크립트 캐시(`hyperbuild script-cache`)**: 프로젝트를 처음 클론했을 때도 Apple SDK 명시적 모듈 130여 개를 미리 구워두고, 개발/PR 검증에 불필요한 `dsymutil`(~110초)·`AppIntents` 추출(~45초)·링커 중복 제거를 우회해 **신규 프로젝트 첫 빌드를 54.5%(2.20배) 단축**하며, `SwiftLint`/`SwiftGen` 같은 Run Script 단계까지 입력 해시로 캐싱합니다.
-4. **멀티 맥 분산 컴파일 (`--rbe-worker` + `--distributed-compile`)**: 사내 유휴 Mac 서버 여러 대의 CPU 코어를 실시간으로 묶어(`RemoteCompileWorker`), 캐시가 0%인 최초 빌드도 물리 코어 수에 비례해 분산 컴파일합니다.
+1. **로컬 이중 저장 `0 B` & L0 RAM Write-Behind 스토어 버퍼**: `local-only` 모드에서는 컴파일러가 `llvm-cas.noindex` 인프로세스 `mmap`만 직접 사용하고 데몬 L2 `cas-store` 중복 업로드를 건너뛰어 **L2 용량을 99.4%(`5.5GB → 33.83MB`) 절감**하고 최초 Cold 빌드 총 CPU 시간을 **51.0% 단축**합니다. 원격 Hub 모드에서는 256MB L0 인메모리 버퍼가 `0.01ms` 만에 비동기 적재를 처리합니다.
+2. **Clean 전용 공유 스캐너 vs Warm 증분 빌드 자동 우회**: Clean 빌드에서는 `cache-build-session` 공유 스캐너로 2,271개 Clang 헤더 스캔 시간을 절반으로 줄이고, `XCBuildData/build.db`가 살아 있는 증분 빌드에서는 `LLVM_CACHE_BUILD_SESSION_ID` 세션 오염과 `-jobs` 스크립트 경합을 자동 우회해 **무변경 증분 빌드를 순정(`80.37초`)보다 빠른 `52.97초(-34.1%)`** 로 끝냅니다.
+3. **병렬 WMO + Explicit Module 파이프라이닝 & 꼬리 병목 코어 몰아주기(`--adaptive-threads`)**: Xcode 명시적 모듈 그래프에서 타겟 간 장벽을 깨지 않으면서 병렬 WMO 처리량을 극대화하고, 막바지 거대 모듈에는 유휴 물리 코어를 집중 투입합니다.
+4. **Apple SDK 사전 예열(`hyperbuild warmup`) · 고속 검증(`--fast-cold`) · 멀티 맥 분산 컴파일(`--rbe-worker` + `--distributed-compile`)**: Apple SDK 명시적 모듈 사전 예열, `dsymutil`/AppIntents 우회(`-54.5%` 첫 빌드), Run Script 해시 메모이제이션(`hyperbuild script-cache`), 그리고 사내 다중 Mac 코어 실시간 합산 RBE를 지원합니다.
 
 ---
 

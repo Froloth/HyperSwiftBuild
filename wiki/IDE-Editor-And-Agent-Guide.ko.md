@@ -16,14 +16,14 @@
 * 반면 **개발자가 편집기에서 일할 때(`ide` / `preview` 모드)** 색인을 꺼버리면 **`⌘+클릭` 코드 점프와 자동완성이 먹통**이 되고, Debug 빌드까지 통째로 묶어버리면 한 줄 고치고 LLDB 디버거로 변수를 찍어볼 때나 **SwiftUI Previews**를 띄울 때 오히려 손해를 봅니다.
 * **AI 에이전트(`agent` 모드)** 는 사람처럼 수만 줄짜리 컴파일 로그를 스크롤하며 읽지 못합니다. 5만 줄 로그를 그대로 먹이면 **컨텍스트 토큰 10만 개가 한 번에 증발**해 버립니다.
 
-그래서 `HyperSwiftBuild v0.5.0`은 누가 빌드를 불렀는지 자동으로 알아채서 **5가지 맞춤 프로파일**로 운전합니다.
+그래서 `HyperSwiftBuild v0.5.2`는 누가 빌드를 불렀는지 자동으로 알아채서 **5가지 맞춤 프로파일**로 운전합니다.
 
 | 프로파일 (`--profile`) | 언제 켜지나요? | 코드 점프 색인 (`IndexStore`) | 컴파일 방식 | 로그 출력 방식 |
 | --- | --- | :---: | --- | --- |
-| **`ide`** | Xcode `⌘B`, VS Code, Cursor, Zed, Neovim | **켜둠 (자동완성 100% 유지)** | Debug 증분 빌드 보존 + 캐시 금고 공유 | 편집기가 읽는 표준 진단 출력 |
+| **`ci` (CLI 기본값)** | 터미널(VS Code·Cursor 내장 터미널 포함) 기본 `hyperbuild build`, CI 서버, `archive` | **끔 (디스크 I/O 절약)** | **병렬 WMO + Explicit Modules (`5.56배` 가속)** | 전체 타이밍 및 L1+L2 통합 캐시 성적표 |
+| **`agent`** | Claude Code, Antigravity, Codex, MCP 호출 | **끔 (`ci`와 캐시 키 100% 호환)** | **병렬 WMO (`ci` 캐시 100% 공유 + 코어 1개 여유 예약)** | **5만 줄 → 25줄 핵심 에러/Fix-it 압축 (`--format agent`)** |
+| **`ide`** | Xcode `⌘B` (`.xcconfig`/프록시), `--profile ide`, `-showBuildSettingsForIndex` | **켜둠 (자동완성 100% 유지)** | Debug 증분 빌드 보존 + 캐시 금고 공유 | 편집기가 읽는 표준 진단 출력 |
 | **`preview`** | SwiftUI Canvas / Previews 렌더링 | **켜둠** | Dynamic Replacement 보존 + 의존성 캐시 | Xcode Previews 파이프 그대로 유지 |
-| **`agent`** | Claude Code, Antigravity, Codex, MCP 호출 | 필요할 때만 유지 | 수정 타겟 빠른 증분 + 나머지 금고 히트 | **5만 줄 → 25줄 핵심 에러/Fix-it 압축** |
-| **`ci`** | 사내 CI 서버, `archive` 배포 빌드 | **끔 (디스크 I/O 절약)** | **병렬 WMO + Eager 인터페이스 포워딩** | 전체 타이밍 및 캐시 성적표 |
 | **`fast`** | `--profile fast` / `--fast-cold` 최초 검증 빌드 | **끔** | **`dsymutil` · AppIntents · 링커 중복제거 생략 (`-54.5%` 콜드)** | 초고속 로컬/PR 첫 빌드 검증 |
 
 ```mermaid
@@ -35,7 +35,7 @@ flowchart TD
         AG["🤖 AI 에이전트 (Claude / Codex / Antigravity)"]
     end
 
-    subgraph Adapters["HyperSwiftBuild v0.5.0 맞춤 연결 통로"]
+    subgraph Adapters["HyperSwiftBuild v0.5.2 맞춤 연결 통로"]
         XCHook["글로벌 xcconfig & SWBBuildService 프록시<br/>(ide / preview 모드)"]
         BSP["내장 hyperbuild bsp 서버<br/>(LSP 자동완성 + 7ms 조기 차단)"]
         Shim["투명 xcodebuild PATH 대리인<br/>(SweetPad · Fastlane · Tuist 무수정 포섭)"]
@@ -181,11 +181,12 @@ hyperbuild agent setup --claude
 2. **공식 에이전트 지침서 (`.agents/skills/hyperbuild/SKILL.md`) 설치**: Claude Code, Antigravity, Codex, Cursor 에이전트가 작업 시작 전에 읽고 스스로 `hyperbuild` 최적 워크플로우를 따르게 합니다.
 3. **자동 명령 변환 훅 (`.claude/settings.json` `PreToolUse`)**: 설령 에이전트가 옛날 습관대로 터미널에 `xcodebuild -workspace ... build`를 치더라도, 실행 직전에 훅이 가로채어 **`hyperbuild build --profile agent --format agent -- ...`** 로 똑똑하게 바꿔치기해 줍니다!
 
-### 에이전트가 직접 쓰는 6가지 내장 MCP 무기 (`hyperbuild mcp`)
+### 에이전트가 직접 쓰는 7가지 내장 MCP 무기 (`hyperbuild mcp`)
 
 | MCP 도구 이름 | 에이전트가 언제 쓰나요? | 아껴주는 시간 & 토큰 |
 | --- | --- | --- |
 | **`hyperbuild_discover`** | 처음 들어온 저장소에서 어떤 스킴·타겟·시뮬레이터가 있는지 파악할 때 | 추측성 명령 실행 삽질 제거 |
+| **`hyperbuild_warmup`** | 첫 빌드 전 Apple SDK 명시적 모듈과 외부 의존성을 미리 예열할 때 | 신규 체크아웃 첫 빌드 대기 단축 |
 | **`hyperbuild_build`** | 코드 수정 후 컴파일 에러가 없는지 검증할 때 | **5만 줄 로그 → 25줄 핵심 에러 & Fix-it으로 토큰 99% 절약** |
 | **`hyperbuild_test`** | 수정한 모듈의 유닛 테스트(`only_testing`)만 콕 집어 돌릴 때 | 실패한 어설션 위치와 이유만 정확히 추출 |
 | **`hyperbuild_impact_scan`** | 내가 고친 코드가 공개 API를 건드렸는지 7ms 만에 확인할 때 | 함수 본문만 고쳤다면 전체 앱 재빌드 생략 판단 |

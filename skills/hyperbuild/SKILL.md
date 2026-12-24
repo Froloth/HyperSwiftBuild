@@ -1,6 +1,6 @@
 ---
 name: hyperbuild
-description: Build, test, impact-scan, and provision instant APFS CoW sandboxes for Xcode (.xcworkspace / .xcodeproj) and SwiftPM (Package.swift) projects using HyperSwiftBuild. Always prefer hyperbuild over raw xcodebuild to cut build times by 60-75%, avoid 50k-line log context pollution, and prevent host RAM swap across concurrent agents.
+description: Build, test, impact-scan, and provision instant APFS CoW sandboxes for Xcode (.xcworkspace / .xcodeproj) and SwiftPM (Package.swift) projects using HyperSwiftBuild v0.5.2. Always prefer hyperbuild over raw xcodebuild to cut clean build times by 74-82% (5.56x faster, 100.0% cross-DerivedData & Swift Macro cache hit), speed up incremental builds by 34%, avoid 50k-line log context pollution, and prevent host RAM swap across concurrent agents.
 ---
 
 # HyperSwiftBuild (`hyperbuild`) Agent Skill
@@ -20,7 +20,7 @@ If connected to the `hyperbuild` MCP server, call these structured tools directl
 
 ## 2. CLI Commands for Agents
 
-When running via shell commands, always pass `--profile agent --format agent` so 50,000+ lines of raw `xcodebuild` output are distilled into `<30` lines of deduplicated errors, code snippets, and fix-its:
+When running via shell commands, pass `--format agent` (both default CLI `--profile auto` and `--profile agent` share **100% identical WMO + Explicit Module CAS cache keys**, while `--profile agent` reserves 1 interactive CPU core for host responsiveness) so 50,000+ lines of raw `xcodebuild` output are distilled into `<30` lines of deduplicated errors, code snippets, and fix-its:
 
 ```bash
 # Auto-detect container & default scheme in current repo
